@@ -122,5 +122,14 @@
   "saveAnyway": "仍然保存",
   "docxRelationships": "包含其他未检查内容的关系文件：$1",
   "docxTargetsKept": "$1 个关系目标仍包含 @。分享前请检查。",
-  "docxTargetsReplaced": "已替换的其他关系目标：$1"
+  "docxTargetsReplaced": "已替换的其他关系目标：$1",
+  "detectPerson": "人名",
+  "nameExceptions": "永不视为姓名（每行一项）",
+  "nameTitle": "识别依据：称谓",
+  "nameGreeting": "识别依据：问候语",
+  "nameSignoff": "识别依据：结束语",
+  "nameHeader": "识别依据：邮件头",
+  "nameEmail": "识别依据：匹配的邮箱",
+  "namePair": "识别依据：名字和姓氏",
+  "nameAlias": "识别依据：前文全名"
 }

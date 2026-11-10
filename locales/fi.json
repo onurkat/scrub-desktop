@@ -122,5 +122,14 @@
   "saveAnyway": "Tallenna silti",
   "docxRelationships": "Suhdetiedostot, joissa on muuta tarkistamatonta sisältöä: $1",
   "docxTargetsKept": "$1 suhdekohdetta sisältää yhä @-merkin. Tarkista ennen jakamista.",
-  "docxTargetsReplaced": "Muut korvatut suhdekohteet: $1"
+  "docxTargetsReplaced": "Muut korvatut suhdekohteet: $1",
+  "detectPerson": "Henkilönnimet",
+  "nameExceptions": "Älä koskaan käsittele nimenä (yksi rivillä)",
+  "nameTitle": "Tunnistus: titteli",
+  "nameGreeting": "Tunnistus: tervehdys",
+  "nameSignoff": "Tunnistus: lopputervehdys",
+  "nameHeader": "Tunnistus: sähköpostiotsake",
+  "nameEmail": "Tunnistus: vastaava sähköposti",
+  "namePair": "Tunnistus: etu- ja sukunimi",
+  "nameAlias": "Tunnistus: aiempi koko nimi"
 }

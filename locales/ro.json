@@ -122,5 +122,14 @@
   "saveAnyway": "Salvează oricum",
   "docxRelationships": "Fișiere de relații cu alt conținut neinspectat: $1",
   "docxTargetsKept": "$1 destinații de relație conțin încă @. Verificați înainte de partajare.",
-  "docxTargetsReplaced": "Alte destinații de relație înlocuite: $1"
+  "docxTargetsReplaced": "Alte destinații de relație înlocuite: $1",
+  "detectPerson": "Nume de persoane",
+  "nameExceptions": "Nu trata niciodată ca nume (unul pe rând)",
+  "nameTitle": "Detectat prin: titlu",
+  "nameGreeting": "Detectat prin: salut",
+  "nameSignoff": "Detectat prin: încheiere",
+  "nameHeader": "Detectat prin: antet email",
+  "nameEmail": "Detectat prin: email corespunzător",
+  "namePair": "Detectat prin: prenume și nume",
+  "nameAlias": "Detectat prin: numele complet anterior"
 }

@@ -122,5 +122,14 @@
   "saveAnyway": "Trotzdem speichern",
   "docxRelationships": "Beziehungsdateien mit weiteren ungeprüften Inhalten: $1",
   "docxTargetsKept": "$1 Beziehungsziele enthalten noch @. Vor dem Teilen prüfen.",
-  "docxTargetsReplaced": "Andere ersetzte Beziehungsziele: $1"
+  "docxTargetsReplaced": "Andere ersetzte Beziehungsziele: $1",
+  "detectPerson": "Personennamen",
+  "nameExceptions": "Nie als Namen behandeln (einer pro Zeile)",
+  "nameTitle": "Erkannt durch: Titel",
+  "nameGreeting": "Erkannt durch: Anrede",
+  "nameSignoff": "Erkannt durch: Grußformel",
+  "nameHeader": "Erkannt durch: E-Mail-Kopf",
+  "nameEmail": "Erkannt durch: passende E-Mail",
+  "namePair": "Erkannt durch: Vor- und Nachname",
+  "nameAlias": "Erkannt durch: vorherigen vollständigen Namen"
 }

@@ -122,5 +122,14 @@
   "saveAnyway": "Yine de kaydet",
   "docxRelationships": "Diğer içeriği incelenmemiş ilişki dosyaları: $1",
   "docxTargetsKept": "$1 ilişki hedefi hâlâ @ içeriyor. Paylaşmadan önce inceleyin.",
-  "docxTargetsReplaced": "Değiştirilen diğer ilişki hedefleri: $1"
+  "docxTargetsReplaced": "Değiştirilen diğer ilişki hedefleri: $1",
+  "detectPerson": "Kişi adları",
+  "nameExceptions": "Asla ad sayma (her satıra bir tane)",
+  "nameTitle": "Bulunma nedeni: unvan",
+  "nameGreeting": "Bulunma nedeni: selamlama",
+  "nameSignoff": "Bulunma nedeni: kapanış",
+  "nameHeader": "Bulunma nedeni: e-posta başlığı",
+  "nameEmail": "Bulunma nedeni: eşleşen e-posta",
+  "namePair": "Bulunma nedeni: ad ve soyadı",
+  "nameAlias": "Bulunma nedeni: önceki tam ad"
 }

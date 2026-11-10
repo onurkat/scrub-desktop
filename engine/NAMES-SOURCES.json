@@ -1,0 +1,19 @@
+[
+  {
+    "name": "US SSA national names, maximum annual count >=100",
+    "url": "https://www.ssa.gov/oact/babynames/names.zip",
+    "mirror": "https://raw.githubusercontent.com/hackerb9/ssa-baby-names/master/maxoccurances.txt",
+    "license": "CC0-1.0 / US federal government public domain",
+    "licenseUrl": "https://catalog.data.gov/dataset/baby-names-from-social-security-card-applications-national-data",
+    "sha256": "999867dd8f75f782b288a56fe047e89c51c446482207e0d5f4e8b60e101f533f",
+    "entries": 7304
+  },
+  {
+    "name": "2010 US Census surnames, count >=300",
+    "url": "https://www2.census.gov/topics/genealogy/2010surnames/names.zip",
+    "license": "US federal government public domain",
+    "licenseUrl": "https://www.census.gov/about/policies/quality/data_stewardship.html",
+    "sha256": "117c41cb4668727b7627b2845b6df3f83eb2a22a1813f42c0ff4bdcab86de135",
+    "entries": 66163
+  }
+]

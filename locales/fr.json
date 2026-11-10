@@ -122,5 +122,14 @@
   "saveAnyway": "Enregistrer quand même",
   "docxRelationships": "Fichiers de relations contenant d’autres éléments non inspectés : $1",
   "docxTargetsKept": "$1 cibles de relation contiennent encore @. Vérifiez avant de partager.",
-  "docxTargetsReplaced": "Autres cibles de relation remplacées : $1"
+  "docxTargetsReplaced": "Autres cibles de relation remplacées : $1",
+  "detectPerson": "Noms de personnes",
+  "nameExceptions": "Ne jamais traiter comme un nom (un par ligne)",
+  "nameTitle": "Repéré par : titre",
+  "nameGreeting": "Repéré par : salutation",
+  "nameSignoff": "Repéré par : formule de fin",
+  "nameHeader": "Repéré par : en-tête de courriel",
+  "nameEmail": "Repéré par : courriel correspondant",
+  "namePair": "Repéré par : prénom et nom",
+  "nameAlias": "Repéré par : nom complet précédent"
 }

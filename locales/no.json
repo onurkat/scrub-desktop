@@ -122,5 +122,14 @@
   "saveAnyway": "Lagre likevel",
   "docxRelationships": "Relasjonsfiler med annet uundersøkt innhold: $1",
   "docxTargetsKept": "$1 relasjonsmål inneholder fortsatt @. Kontroller før deling.",
-  "docxTargetsReplaced": "Andre erstattede relasjonsmål: $1"
+  "docxTargetsReplaced": "Andre erstattede relasjonsmål: $1",
+  "detectPerson": "Personnavn",
+  "nameExceptions": "Behandle aldri som navn (ett per linje)",
+  "nameTitle": "Funnet via: tittel",
+  "nameGreeting": "Funnet via: hilsen",
+  "nameSignoff": "Funnet via: avslutning",
+  "nameHeader": "Funnet via: e-posthode",
+  "nameEmail": "Funnet via: samsvarende e-post",
+  "namePair": "Funnet via: for- og etternavn",
+  "nameAlias": "Funnet via: tidligere fullt navn"
 }

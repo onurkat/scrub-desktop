@@ -122,5 +122,14 @@
   "saveAnyway": "Mentés mindenképpen",
   "docxRelationships": "Egyéb, nem ellenőrzött tartalmú kapcsolatfájlok: $1",
   "docxTargetsKept": "$1 kapcsolatcél még tartalmaz @ jelet. Megosztás előtt ellenőrizze.",
-  "docxTargetsReplaced": "Egyéb lecserélt kapcsolatcélok: $1"
+  "docxTargetsReplaced": "Egyéb lecserélt kapcsolatcélok: $1",
+  "detectPerson": "Személynevek",
+  "nameExceptions": "Soha ne kezelje névként (soronként egy)",
+  "nameTitle": "Felismerés: cím",
+  "nameGreeting": "Felismerés: megszólítás",
+  "nameSignoff": "Felismerés: elköszönés",
+  "nameHeader": "Felismerés: e-mail-fejléc",
+  "nameEmail": "Felismerés: egyező e-mail",
+  "namePair": "Felismerés: utó- és vezetéknév",
+  "nameAlias": "Felismerés: korábbi teljes név"
 }

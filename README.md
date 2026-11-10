@@ -184,3 +184,13 @@ Clean prompts exit 0 with no output. Invalid input, an unreadable dictionary or
 input over 8 MiB blocks with a generic error. No prompt or mapping is saved by
 Scrub's guard. Host CLI history/storage remains governed by the host; this guard
 checks submitted text, not attachments, tool results or every model request.
+
+### Person-name detection
+
+People’s names are detected locally using context cues and bundled, compressed
+SSA/Census name lists. The review shows the detection reason. Settings includes
+a never-treat-as-a-name list; dictionary categories take priority. Unambiguous
+short mentions after a full name reuse its placeholder and restore exactly.
+Rare or context-free names can be missed: always review the output. Source
+licences and hashes are shipped in `engine/NAMES-SOURCES.json`. No network is
+used to load names. `tools/sync-engine.js` copies these modules from Scrub.

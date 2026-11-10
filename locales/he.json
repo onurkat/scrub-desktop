@@ -122,5 +122,14 @@
   "saveAnyway": "שמירה בכל זאת",
   "docxRelationships": "קובצי קשרים עם תוכן נוסף שלא נבדק: $1",
   "docxTargetsKept": "$1 יעדי קשרים עדיין מכילים @. יש לבדוק לפני השיתוף.",
-  "docxTargetsReplaced": "יעדי קשרים אחרים שהוחלפו: $1"
+  "docxTargetsReplaced": "יעדי קשרים אחרים שהוחלפו: $1",
+  "detectPerson": "שמות אנשים",
+  "nameExceptions": "לעולם לא להתייחס כשם (אחד בכל שורה)",
+  "nameTitle": "זוהה לפי: תואר",
+  "nameGreeting": "זוהה לפי: ברכה",
+  "nameSignoff": "זוהה לפי: חתימת סיום",
+  "nameHeader": "זוהה לפי: כותרת דוא״ל",
+  "nameEmail": "זוהה לפי: דוא״ל תואם",
+  "namePair": "זוהה לפי: שם פרטי ושם משפחה",
+  "nameAlias": "זוהה לפי: שם מלא קודם"
 }

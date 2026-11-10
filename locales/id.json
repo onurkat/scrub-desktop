@@ -122,5 +122,14 @@
   "saveAnyway": "Tetap simpan",
   "docxRelationships": "File relasi dengan konten lain yang belum diperiksa: $1",
   "docxTargetsKept": "$1 target relasi masih berisi @. Periksa sebelum berbagi.",
-  "docxTargetsReplaced": "Target relasi lain yang diganti: $1"
+  "docxTargetsReplaced": "Target relasi lain yang diganti: $1",
+  "detectPerson": "Nama orang",
+  "nameExceptions": "Jangan pernah dianggap nama (satu per baris)",
+  "nameTitle": "Ditemukan dari: gelar",
+  "nameGreeting": "Ditemukan dari: sapaan",
+  "nameSignoff": "Ditemukan dari: salam penutup",
+  "nameHeader": "Ditemukan dari: header email",
+  "nameEmail": "Ditemukan dari: email yang cocok",
+  "namePair": "Ditemukan dari: nama depan dan belakang",
+  "nameAlias": "Ditemukan dari: nama lengkap sebelumnya"
 }

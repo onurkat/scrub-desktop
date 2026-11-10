@@ -122,5 +122,14 @@
   "saveAnyway": "仍然儲存",
   "docxRelationships": "包含其他未檢查內容的關聯檔案：$1",
   "docxTargetsKept": "$1 個關聯目標仍包含 @。分享前請檢查。",
-  "docxTargetsReplaced": "已替換的其他關聯目標：$1"
+  "docxTargetsReplaced": "已替換的其他關聯目標：$1",
+  "detectPerson": "人名",
+  "nameExceptions": "永不視為姓名（每行一項）",
+  "nameTitle": "辨識依據：稱謂",
+  "nameGreeting": "辨識依據：問候語",
+  "nameSignoff": "辨識依據：結尾語",
+  "nameHeader": "辨識依據：郵件標頭",
+  "nameEmail": "辨識依據：相符的信箱",
+  "namePair": "辨識依據：名字和姓氏",
+  "nameAlias": "辨識依據：前文全名"
 }

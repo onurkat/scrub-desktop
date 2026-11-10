@@ -122,5 +122,14 @@
   "saveAnyway": "それでも保存",
   "docxRelationships": "その他の未検査コンテンツを含む関連付けファイル: $1",
   "docxTargetsKept": "$1 件の関連先にまだ @ が含まれています。共有前に確認してください。",
-  "docxTargetsReplaced": "置換されたその他の関連先: $1"
+  "docxTargetsReplaced": "置換されたその他の関連先: $1",
+  "detectPerson": "人名",
+  "nameExceptions": "名前として扱わない語（1行に1つ）",
+  "nameTitle": "検出理由：敬称",
+  "nameGreeting": "検出理由：挨拶",
+  "nameSignoff": "検出理由：結びの挨拶",
+  "nameHeader": "検出理由：メールヘッダー",
+  "nameEmail": "検出理由：一致するメール",
+  "namePair": "検出理由：名と姓",
+  "nameAlias": "検出理由：先に出たフルネーム"
 }

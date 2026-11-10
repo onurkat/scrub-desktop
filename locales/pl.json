@@ -122,5 +122,14 @@
   "saveAnyway": "Zapisz mimo to",
   "docxRelationships": "Pliki relacji z inną niesprawdzoną zawartością: $1",
   "docxTargetsKept": "$1 celów relacji nadal zawiera @. Sprawdź przed udostępnieniem.",
-  "docxTargetsReplaced": "Inne zastąpione cele relacji: $1"
+  "docxTargetsReplaced": "Inne zastąpione cele relacji: $1",
+  "detectPerson": "Imiona i nazwiska",
+  "nameExceptions": "Nigdy nie traktuj jako nazwę osoby (jedna na wiersz)",
+  "nameTitle": "Wykryto przez: tytuł",
+  "nameGreeting": "Wykryto przez: powitanie",
+  "nameSignoff": "Wykryto przez: pożegnanie",
+  "nameHeader": "Wykryto przez: nagłówek e-maila",
+  "nameEmail": "Wykryto przez: zgodny e-mail",
+  "namePair": "Wykryto przez: imię i nazwisko",
+  "nameAlias": "Wykryto przez: wcześniejsze pełne imię i nazwisko"
 }

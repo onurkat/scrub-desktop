@@ -122,5 +122,14 @@
   "saveAnyway": "Salva comunque",
   "docxRelationships": "File di relazioni con altri contenuti non esaminati: $1",
   "docxTargetsKept": "$1 destinazioni di relazione contengono ancora @. Controlla prima di condividere.",
-  "docxTargetsReplaced": "Altre destinazioni di relazione sostituite: $1"
+  "docxTargetsReplaced": "Altre destinazioni di relazione sostituite: $1",
+  "detectPerson": "Nomi di persone",
+  "nameExceptions": "Non trattare mai come nome (uno per riga)",
+  "nameTitle": "Rilevato da: titolo",
+  "nameGreeting": "Rilevato da: saluto",
+  "nameSignoff": "Rilevato da: congedo",
+  "nameHeader": "Rilevato da: intestazione email",
+  "nameEmail": "Rilevato da: email corrispondente",
+  "namePair": "Rilevato da: nome e cognome",
+  "nameAlias": "Rilevato da: nome completo precedente"
 }

@@ -28,7 +28,7 @@ export function scrubText(raw, policy = {}) {
     n: +m[0].slice(m[0].lastIndexOf("_") + 1, -1),
   }));
   const d = detect(text, policy.detectors);
-  const detectorSpans = d.matches.slice().sort((a, b) => a.start - b.start);
+  const detectorSpans = d.matches.filter(m => m.category !== "PERSON").sort((a, b) => a.start - b.start);
   let furthest = 0;
   const ends = detectorSpans.map((m) => (furthest = Math.max(furthest, m.end)));
   const dict = dictionaryMatches(text, policy.dictionary || []).filter((m) => {
@@ -41,6 +41,10 @@ export function scrubText(raw, policy = {}) {
     }
     return !lo || ends[lo - 1] < m.end;
   });
+  // User-defined categories override inferred names, including shorter dictionary terms.
+  const dictionaryOccupied = new Uint8Array(text.length);
+  for (const entry of dict) dictionaryOccupied.fill(1, entry.start, entry.end);
+  d.matches = d.matches.filter(m => { if(m.category !== "PERSON") return true; for(let i=m.start;i<m.end;i++) if(dictionaryOccupied[i]) return false; return true; });
   const rawIndex = (i) => (toRaw ? toRaw[i] : i);
   const normalizedIndex = (i) => {
     if (!toRaw) return i;
@@ -119,6 +123,7 @@ export function scrubText(raw, policy = {}) {
       if (dictionaryTerms.has(dictionaryKey) && !keys.has(dictionaryKey)) keys.set(dictionaryKey, p);
     }
   }
+  const personKeys = new Map(Object.entries(mapping.placeholders).filter(([,e])=>e.category === "PERSON").map(([p,e])=>[fold(e.value),p]));
   // New placeholders never collide with ones already present in the input.
   for (const e of existing) numbers[e.category] = Math.max(numbers[e.category] || 0, e.n);
   const
@@ -138,7 +143,7 @@ export function scrubText(raw, policy = {}) {
     if (m.category === "CARD") normalized = normalized.replace(/[ -]/g, "");
     if (m.key) normalized = fold(m.key);
     const key = m.category + ":" + normalized;
-    let p = keys.get(key);
+    let p = keys.get(key) || (m.reason && m.category === "PERSON" ? personKeys.get(normalized) : undefined);
     if (!p) {
       p =
         "[" +

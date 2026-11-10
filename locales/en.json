@@ -122,5 +122,14 @@
   "saveAnyway": "Save anyway",
   "docxRelationships": "Relationship files with other uninspected content: $1",
   "docxTargetsKept": "$1 relationship targets still contain @. Inspect before sharing.",
-  "docxTargetsReplaced": "Other relationship targets replaced: $1"
+  "docxTargetsReplaced": "Other relationship targets replaced: $1",
+  "detectPerson": "People’s names",
+  "nameExceptions": "Never treat as a name (one per line)",
+  "nameTitle": "Found by: title",
+  "nameGreeting": "Found by: greeting",
+  "nameSignoff": "Found by: sign-off",
+  "nameHeader": "Found by: email header",
+  "nameEmail": "Found by: matching email",
+  "namePair": "Found by: given name + surname",
+  "nameAlias": "Found by: earlier full name"
 }

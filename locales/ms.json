@@ -122,5 +122,14 @@
   "saveAnyway": "Simpan juga",
   "docxRelationships": "Fail hubungan dengan kandungan lain yang belum diperiksa: $1",
   "docxTargetsKept": "$1 sasaran hubungan masih mengandungi @. Semak sebelum berkongsi.",
-  "docxTargetsReplaced": "Sasaran hubungan lain yang diganti: $1"
+  "docxTargetsReplaced": "Sasaran hubungan lain yang diganti: $1",
+  "detectPerson": "Nama orang",
+  "nameExceptions": "Jangan anggap sebagai nama (satu setiap baris)",
+  "nameTitle": "Dikesan melalui: gelaran",
+  "nameGreeting": "Dikesan melalui: sapaan",
+  "nameSignoff": "Dikesan melalui: salam penutup",
+  "nameHeader": "Dikesan melalui: pengepala e-mel",
+  "nameEmail": "Dikesan melalui: e-mel sepadan",
+  "namePair": "Dikesan melalui: nama pertama dan keluarga",
+  "nameAlias": "Dikesan melalui: nama penuh terdahulu"
 }

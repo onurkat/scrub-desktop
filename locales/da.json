@@ -122,5 +122,14 @@
   "saveAnyway": "Gem alligevel",
   "docxRelationships": "Relationsfiler med andet ikke undersøgt indhold: $1",
   "docxTargetsKept": "$1 relationsmål indeholder stadig @. Kontrollér før deling.",
-  "docxTargetsReplaced": "Andre erstattede relationsmål: $1"
+  "docxTargetsReplaced": "Andre erstattede relationsmål: $1",
+  "detectPerson": "Personnavne",
+  "nameExceptions": "Behandl aldrig som navn (ét pr. linje)",
+  "nameTitle": "Fundet via: titel",
+  "nameGreeting": "Fundet via: hilsen",
+  "nameSignoff": "Fundet via: afslutning",
+  "nameHeader": "Fundet via: mailhoved",
+  "nameEmail": "Fundet via: matchende mail",
+  "namePair": "Fundet via: for- og efternavn",
+  "nameAlias": "Fundet via: tidligere fulde navn"
 }

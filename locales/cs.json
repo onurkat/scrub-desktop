@@ -122,5 +122,14 @@
   "saveAnyway": "Přesto uložit",
   "docxRelationships": "Soubory vztahů s dalším nezkontrolovaným obsahem: $1",
   "docxTargetsKept": "$1 cílů vztahů stále obsahuje @. Před sdílením je zkontrolujte.",
-  "docxTargetsReplaced": "Nahrazené ostatní cíle vztahů: $1"
+  "docxTargetsReplaced": "Nahrazené ostatní cíle vztahů: $1",
+  "detectPerson": "Jména osob",
+  "nameExceptions": "Nikdy nepovažovat za jméno (jedno na řádek)",
+  "nameTitle": "Rozpoznáno podle: titulu",
+  "nameGreeting": "Rozpoznáno podle: oslovení",
+  "nameSignoff": "Rozpoznáno podle: rozloučení",
+  "nameHeader": "Rozpoznáno podle: hlavičky e-mailu",
+  "nameEmail": "Rozpoznáno podle: shodného e-mailu",
+  "namePair": "Rozpoznáno podle: jména a příjmení",
+  "nameAlias": "Rozpoznáno podle: předchozího celého jména"
 }

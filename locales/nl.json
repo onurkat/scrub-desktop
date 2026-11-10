@@ -122,5 +122,14 @@
   "saveAnyway": "Toch opslaan",
   "docxRelationships": "Relatiebestanden met overige niet-gecontroleerde inhoud: $1",
   "docxTargetsKept": "$1 relatiedoelen bevatten nog @. Controleer vóór het delen.",
-  "docxTargetsReplaced": "Andere vervangen relatiedoelen: $1"
+  "docxTargetsReplaced": "Andere vervangen relatiedoelen: $1",
+  "detectPerson": "Persoonsnamen",
+  "nameExceptions": "Nooit als naam behandelen (één per regel)",
+  "nameTitle": "Gevonden via: titel",
+  "nameGreeting": "Gevonden via: aanhef",
+  "nameSignoff": "Gevonden via: afsluiting",
+  "nameHeader": "Gevonden via: e-mailkop",
+  "nameEmail": "Gevonden via: overeenkomende e-mail",
+  "namePair": "Gevonden via: voor- en achternaam",
+  "nameAlias": "Gevonden via: eerdere volledige naam"
 }

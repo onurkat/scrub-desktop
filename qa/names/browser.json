@@ -1,0 +1,8 @@
+{
+  "person": true,
+  "reasons": true,
+  "keepReplace": true,
+  "exceptions": true,
+  "errors": [],
+  "remote": []
+}

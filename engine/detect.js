@@ -1,3 +1,4 @@
+import { personMatches } from "./person.js";
 export const categories = [
   "PERSON",
   "ORG",
@@ -22,6 +23,7 @@ export const defaults = Object.freeze({
   url: true,
   address: true,
   money: false,
+  person: true,
   nameHeuristic: false,
 });
 export const ibanLengths = {
@@ -484,5 +486,6 @@ export function detect(text, options = {}) {
         });
     }
   }
+  if (policy.person && !(options.nameHeuristic === true && options.person === undefined)) matches.push(...personMatches(text, policy.nameExceptions));
   return { matches, review };
 }

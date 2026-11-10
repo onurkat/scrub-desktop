@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = resolve(process.env.SCRUB_SOURCE || resolve(root, "../scrub"));
-const names = ["detect", "dictionary", "scrub", "restore", "report", "docx"];
+const names = ["namelists", "person", "detect", "dictionary", "scrub", "restore", "report", "docx"];
 const files = {};
 await mkdir(resolve(root, "engine"), { recursive: true });
 for (const name of names) {
@@ -14,6 +14,7 @@ for (const name of names) {
   await writeFile(resolve(root, "engine", file), bytes);
   files[file] = createHash("sha256").update(bytes).digest("hex");
 }
+await writeFile(resolve(root, "engine/NAMES-SOURCES.json"), await readFile(resolve(source, "data/names/SOURCES.json")));
 const commit = execFileSync("git", ["-C", source, "rev-parse", "HEAD"], {
   encoding: "utf8",
 }).trim();
@@ -25,4 +26,4 @@ await writeFile(
     2,
   ) + "\n",
 );
-console.log("Synced six engine modules from " + commit);
+console.log("Synced engine modules from " + commit);

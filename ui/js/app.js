@@ -40,6 +40,7 @@ let settings,
   editIndex = -1,
   aliases = [];
 const detectorKeys = {
+  person: "detectPerson",
   email: "detectEmail",
   phone: "detectPhone",
   iban: "detectIban",
@@ -230,6 +231,7 @@ function renderReview() {
           ?.querySelector("button")
           .focus();
       });
+      if (m.reason && ['nameTitle','nameGreeting','nameSignoff','nameHeader','nameEmail','namePair','nameAlias'].includes(m.reason)) text.append(el('br'),el('small',t(m.reason)+(m.detail?' '+m.detail:'')));
       row.append(text, button);
       group.append(row);
     }
@@ -642,6 +644,8 @@ function renderSettings() {
   $("scrub-shortcut").value = formatShortcut(settings.scrubShortcut);
   $("restore-shortcut").dataset.accelerator = settings.restoreShortcut;
   $("restore-shortcut").value = formatShortcut(settings.restoreShortcut);
+  $("name-exceptions").value=(settings.detectors.nameExceptions||[]).join("\n");
+  $("name-exceptions").onchange=async()=>{try{await save({detectors:{...settings.detectors,nameExceptions:$("name-exceptions").value.split("\n").map(s=>s.trim()).filter(Boolean)}});}catch(error){failure(error);}};
   $("detectors").replaceChildren();
   for (const [key, label] of Object.entries(detectorKeys)) {
     const wrapper = el("label", undefined, "check");

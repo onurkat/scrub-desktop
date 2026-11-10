@@ -122,5 +122,14 @@
   "saveAnyway": "Spara ändå",
   "docxRelationships": "Relationsfiler med annat ogranskat innehåll: $1",
   "docxTargetsKept": "$1 relationsmål innehåller fortfarande @. Kontrollera före delning.",
-  "docxTargetsReplaced": "Andra ersatta relationsmål: $1"
+  "docxTargetsReplaced": "Andra ersatta relationsmål: $1",
+  "detectPerson": "Personnamn",
+  "nameExceptions": "Behandla aldrig som namn (ett per rad)",
+  "nameTitle": "Hittat genom: titel",
+  "nameGreeting": "Hittat genom: hälsning",
+  "nameSignoff": "Hittat genom: avslutning",
+  "nameHeader": "Hittat genom: e-posthuvud",
+  "nameEmail": "Hittat genom: matchande e-post",
+  "namePair": "Hittat genom: för- och efternamn",
+  "nameAlias": "Hittat genom: tidigare fullständigt namn"
 }

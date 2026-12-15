@@ -41,7 +41,7 @@ async function main() {
     return;
   }
   if (args.includes("--version")) {
-    console.log("1.0.4");
+    console.log("1.1.0");
     return;
   }
   const restoring = args[0] === "restore";

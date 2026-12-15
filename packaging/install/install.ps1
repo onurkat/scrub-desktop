@@ -1,6 +1,6 @@
 # Windows CLI installer. The Store desktop app is installed separately with winget.
 param(
-  [string]$Version = $(if ($env:SCRUB_VERSION) { $env:SCRUB_VERSION } else { '1.0.4' }),
+  [string]$Version = $(if ($env:SCRUB_VERSION) { $env:SCRUB_VERSION } else { '1.1.0' }),
   [switch]$CliOnly, [switch]$WithClaudeCode, [switch]$Uninstall,
   [switch]$DryRun, [switch]$Help
 )

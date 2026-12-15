@@ -93,7 +93,7 @@ try {
     await writeFile(sumsPath, sums);
   }
   await install();
-  assert.equal(await run(binary, ["--version"]), "1.0.4");
+  assert.equal(await run(binary, ["--version"]), "1.1.0");
   if (process.platform === "linux" && !cliOnly)
     await run("sh", [
       "-c",

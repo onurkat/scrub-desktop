@@ -44,6 +44,11 @@ try {
     await page.locator("#output").textContent(),
     "a@example.com [EMAIL_1]",
   );
+  for (const panel of ["#matches", "#output"]) {
+    assert.deepEqual(await page.locator(panel + " mark").allTextContents(), [
+      "[EMAIL_1]",
+    ]);
+  }
   await page.locator("#copy").click();
   assert.equal(
     await page.evaluate(() => qa.clipboard),

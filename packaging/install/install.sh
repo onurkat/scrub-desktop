@@ -1,7 +1,7 @@
 #!/bin/sh
 main() (
   set -eu
-  version=${SCRUB_VERSION:-1.0.4}
+  version=${SCRUB_VERSION:-1.1.0}
   cli_only=0 system=0 hook=0 uninstall=0 dry=0
   manual=https://github.com/onurkat/scrub-desktop#install
   fail() { printf '%s\n' "$*" >&2; exit 1; }

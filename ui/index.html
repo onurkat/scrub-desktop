@@ -11,61 +11,57 @@
   <body>
     <header>
       <div class="brand">
-        <span class="logo" aria-hidden="true">S</span><strong>scrub</strong>
+        <svg class="logo" aria-hidden="true" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#191914"/><path d="M44 18H26a8 8 0 0 0 0 16h12a8 8 0 0 1 0 16H18" fill="none" stroke="#ff542d" stroke-width="7" stroke-linecap="round"/></svg>
+        <strong>Scrub</strong>
       </div>
       <span data-i18n="tier"></span>
     </header>
     <main>
-      <section id="welcome" hidden class="welcome">
-        <h1 data-i18n="welcomeTitle"></h1>
-        <p data-i18n="welcomeClipboard"></p>
-        <p data-i18n="welcomeDictionary"></p>
-        <div class="actions">
-          <button id="sample" data-i18n="trySample"></button
-          ><button id="dismiss-welcome" data-i18n="gotIt"></button>
-        </div>
-      </section>
       <nav role="tablist" data-i18n-attr="aria-label:navLabel">
         <button
           role="tab"
           id="tab-scrub"
           aria-controls="scrub"
           aria-selected="true"
-          data-i18n="tabScrub"
-        ></button
+        ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12M3 19h17M3 10h17v4H3z"/></svg><span data-i18n="tabScrub"></span></button
         ><button
           role="tab"
           id="tab-restore"
           aria-controls="restore"
           aria-selected="false"
           tabindex="-1"
-          data-i18n="tabRestore"
-        ></button
+        ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg><span data-i18n="tabRestore"></span></button
         ><button
           role="tab"
           id="tab-dictionary"
           aria-controls="dictionary"
           aria-selected="false"
           tabindex="-1"
-          data-i18n="tabDictionary"
-        ></button
+        ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h13v18H6a3 3 0 0 1 0-6h13M3 18V6a3 3 0 0 1 3-3M8 8h6"/></svg><span data-i18n="tabDictionary"></span></button
         ><button
           role="tab"
           id="tab-documents"
           aria-controls="documents"
           aria-selected="false"
           tabindex="-1"
-          data-i18n="tabDocuments"
-        ></button
+        ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4"/></svg><span data-i18n="tabDocuments"></span></button
         ><button
           role="tab"
           id="tab-settings"
           aria-controls="settings"
           aria-selected="false"
           tabindex="-1"
-          data-i18n="tabSettings"
-        ></button>
+        ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 0-6 0 3 3 0 1 0 6 0M18 17a3 3 0 1 0-6 0 3 3 0 1 0 6 0"/></svg><span data-i18n="tabSettings"></span></button>
       </nav>
+      <section id="welcome" hidden class="welcome">
+        <h1 data-i18n="welcomeTitle"></h1>
+        <p data-i18n="welcomeClipboard"></p>
+        <p data-i18n="welcomeDictionary"></p>
+        <div class="actions">
+          <button id="sample" class="primary" data-i18n="trySample"></button
+          ><button id="dismiss-welcome" data-i18n="gotIt"></button>
+        </div>
+      </section>
       <p id="status" role="status" aria-live="polite"></p>
       <section id="scrub" role="tabpanel" aria-labelledby="tab-scrub">
         <div class="heading">
@@ -87,18 +83,22 @@
           ><button id="from-clipboard" data-i18n="scrubClipboard"></button>
         </div>
         <div id="review" hidden>
-          <h2 data-i18n="detectedHeading"></h2>
-          <div id="matches"></div>
-          <h2 data-i18n="readyHeading"></h2>
-          <pre id="output" tabindex="0"></pre>
-          <details>
-            <summary data-i18n="originalLabel"></summary>
-            <div id="highlights"></div>
-          </details>
-          <div class="actions sticky" id="review-actions">
-            <button id="copy" class="primary" data-i18n="copyScrubbed"></button>
-            <button id="cancel" data-i18n="barCancel"></button>
-            <button id="new-conversation" data-i18n="newConversation"></button>
+          <div class="detections">
+            <h2 data-i18n="detectedHeading"></h2>
+            <div id="matches"></div>
+          </div>
+          <div class="preview">
+            <h2 data-i18n="readyHeading"></h2>
+            <pre id="output" tabindex="0"></pre>
+            <div class="actions" id="review-actions">
+              <button id="copy" class="primary" data-i18n="copyScrubbed"></button>
+              <button id="cancel" data-i18n="barCancel"></button>
+              <button id="new-conversation" data-i18n="newConversation"></button>
+            </div>
+            <details>
+              <summary data-i18n="originalLabel"></summary>
+              <div id="highlights"></div>
+            </details>
           </div>
         </div>
       </section>
@@ -156,7 +156,7 @@
           <p id="alias-help" class="hint" data-i18n="aliasesHelp"></p>
           <div id="alias-chips" class="chips"></div>
           <div class="actions">
-            <button type="submit" data-i18n="saveTerm"></button
+            <button type="submit" class="primary" data-i18n="saveTerm"></button
             ><button
               type="button"
               id="edit-cancel"
@@ -176,6 +176,12 @@
         <h1 data-i18n="tabDocuments"></h1>
         <p data-i18n="documentHint"></p>
         <div id="drop-zone" tabindex="0">
+          <svg aria-hidden="true" viewBox="0 0 76 72" fill="none">
+            <path d="M16 16 52 6l12 48-36 10z" fill="var(--accent)" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M15 10h40v51H15z" fill="var(--surface)" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M22 20h15m-15 5h24M22 42h11m-11 9h25" stroke="currentColor" stroke-width="2"/>
+            <path d="M22 33h26m-12 9h12" stroke="currentColor" stroke-width="6"/>
+          </svg>
           <button
             id="choose-document"
             class="primary"
@@ -190,7 +196,7 @@
           />
         </div>
         <div class="actions">
-          <button id="document-scrub" disabled data-i18n="scrubButton"></button
+          <button id="document-scrub" class="primary" disabled data-i18n="scrubButton"></button
           ><button id="choose-mapping" data-i18n="chooseMapping"></button
           ><button
             id="document-restore"
@@ -201,7 +207,7 @@
         <ul id="document-warnings" role="status" hidden></ul>
         <pre id="document-preview" hidden tabindex="0"></pre>
         <div class="actions">
-          <button id="document-save" hidden data-i18n="saveDocument"></button
+          <button id="document-save" class="primary" hidden data-i18n="saveDocument"></button
           ><button id="mapping-save" hidden data-i18n="exportMapping"></button>
         </div>
       </section>
@@ -220,7 +226,7 @@
             data-i18n="restoreClipboard"
           ></label
           ><input id="restore-shortcut" readonly /><button
-            id="save-shortcuts"
+            id="save-shortcuts" class="primary"
             data-i18n="settingsSave"
           ></button>
           <div id="wayland" hidden>

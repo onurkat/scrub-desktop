@@ -40,7 +40,7 @@ Inspect the script first:
 curl -fsSLO https://www.onurkat.com/scrub/install.sh && less install.sh && sh install.sh
 ```
 
-The installer downloads GitHub release assets and verifies SHA256SUMS before installing. It pins version 1.0.4 by default; pass `--version X.Y.Z` or explicitly `--version latest`. `--dry-run` prints the plan, `--with-claude-code` installs the user prompt hook, and `--uninstall` removes managed files while retaining your settings and mappings. `--system` uses apt on Debian/Ubuntu, or /Applications on macOS. Default installs use ~/.local on Linux and ~/Applications on macOS; add ~/.local/bin to PATH if prompted. macOS binaries are ad-hoc signed, not notarized. Windows CLI options use PowerShell spelling (`-Version`, `-DryRun`, `-WithClaudeCode`, `-Uninstall`).
+The installer downloads GitHub release assets and verifies SHA256SUMS before installing. It pins version 1.1.0 by default; pass `--version X.Y.Z` or explicitly `--version latest`. `--dry-run` prints the plan, `--with-claude-code` installs the user prompt hook, and `--uninstall` removes managed files while retaining your settings and mappings. `--system` uses apt on Debian/Ubuntu, or /Applications on macOS. Default installs use ~/.local on Linux and ~/Applications on macOS; add ~/.local/bin to PATH if prompted. macOS binaries are ad-hoc signed, not notarized. Windows CLI options use PowerShell spelling (`-Version`, `-DryRun`, `-WithClaudeCode`, `-Uninstall`).
 
 ### Other ways to install
 
@@ -99,7 +99,7 @@ Install the local npm package without publishing:
 
 ```sh
 npm pack
-npm install --global ./onurkat-scrub-1.0.4.tgz
+npm install --global ./onurkat-scrub-1.1.0.tgz
 ```
 
 Scrub a prompt before passing it to a terminal agent (the final `claude` command, not Scrub, sends the scrubbed text):

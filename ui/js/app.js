@@ -2,7 +2,7 @@ import { docxWarnings } from "../vendor/docx-warnings.js";
 import { defaults as detectorDefaults } from "../engine/detect.js";
 import { scrubText, scrub } from "../engine/scrub.js";
 import { restoreDocx } from "../engine/docx.js";
-import { validateMapping } from "../engine/restore.js";
+import { placeholderPattern, validateMapping } from "../engine/restore.js";
 import {
   normalizeDictionary,
   importDictionary,
@@ -168,13 +168,24 @@ async function renderRecent() {
     recent: rows,
   });
 }
+function renderOutput(value) {
+  const output = document.createDocumentFragment();
+  let offset = 0;
+  for (const match of value.matchAll(placeholderPattern)) {
+    output.append(value.slice(offset, match.index), el("mark", match[0]));
+    offset = match.index + match[0].length;
+  }
+  output.append(value.slice(offset));
+  $("output").replaceChildren(output);
+}
 function renderReview() {
   review.candidates = scrubText(review.original, {
     ...policy(),
     keep: [],
   }).matches;
   review.result = scrubText(review.original, policy());
-  $("output").textContent = review.result.output;
+  renderOutput(review.result.output);
+  const applied = new Map(review.result.matches.map((m) => [m.start, m.placeholder]));
   $("review").hidden = false;
   $("matches").replaceChildren();
   $("highlights").replaceChildren();
@@ -219,7 +230,9 @@ function renderReview() {
       const m = occurrences[0];
       const row = el("div", undefined, "match");
       row.id = "match-" + m.start;
-      const text = el("span", m.value + " → " + m.placeholder);
+      const text = el("span", m.value);
+      const replacement = applied.get(m.start);
+      if (replacement) text.append(" → ", el("mark", replacement));
       const button = el(
         "button",
         t(occurrences.every(kept) ? "replaceItem" : "keepOriginal"),

@@ -1,8 +1,8 @@
 class Scrub < Formula
   desc "Private reversible text and document anonymisation"
   homepage "https://github.com/onurkat/scrub-desktop"
-  url "https://github.com/onurkat/scrub-desktop/releases/download/v1.0.4/scrub-desktop-1.0.4-source.tar.gz"
-  sha256 "9be3cbf27b509aa408d5341c84c7b80d455b42b0c02f4cac91feb63c5c4000b5"
+  url "https://github.com/onurkat/scrub-desktop/releases/download/v1.1.0/scrub-desktop-1.1.0-source.tar.gz"
+  sha256 "5ceb786c7f230f133139d128daf8f58358210fc8b772602584284c802c75e6c5"
   license "GPL-3.0-or-later"
   depends_on "node"
 

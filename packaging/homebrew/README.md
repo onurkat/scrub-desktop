@@ -4,13 +4,13 @@ The formulas refer to an unpublished release artifact. Nothing has been uploaded
 The prepared source archive is reproducible with:
 
 ```sh
-git archive --format=tar.gz --prefix=scrub-desktop-1.0.4/ \
-  -o scrub-desktop-1.0.4-source.tar.gz 4eab9ac39842870963d108ddafbdf8e3a63595d0
-sha256sum scrub-desktop-1.0.4-source.tar.gz
+git archive --format=tar.gz --prefix=scrub-desktop-1.1.0/ \
+  -o scrub-desktop-1.1.0-source.tar.gz 6a542782de54d1e4739519ca64ca4fd90f85d1ca
+sha256sum scrub-desktop-1.1.0-source.tar.gz
 ```
 
-Expected SHA-256: `9be3cbf27b509aa408d5341c84c7b80d455b42b0c02f4cac91feb63c5c4000b5`.
-The owner must attach that exact archive to the v1.0.4 release before the public
+Expected SHA-256: `5ceb786c7f230f133139d128daf8f58358210fc8b772602584284c802c75e6c5`.
+The owner must attach that exact archive to the v1.1.0 release before the public
 formulas can install. If application code changes, regenerate the archive and
 update both checksums before publishing. Formula metadata may be maintained in
 later commits without changing the archived application source.

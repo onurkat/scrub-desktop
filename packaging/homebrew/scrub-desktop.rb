@@ -1,8 +1,8 @@
 class ScrubDesktop < Formula
   desc "Local clipboard anonymisation in your menu bar"
   homepage "https://github.com/onurkat/scrub-desktop"
-  url "https://github.com/onurkat/scrub-desktop/releases/download/v1.1.0/scrub-desktop-1.1.0-source.tar.gz"
-  sha256 "5ceb786c7f230f133139d128daf8f58358210fc8b772602584284c802c75e6c5"
+  url "https://github.com/onurkat/scrub-desktop/releases/download/v1.2.0/scrub-desktop-1.2.0-source.tar.gz"
+  sha256 "0d4c76ef1ba8a033ae25e7e7e648bbb9f7dfab226779b2a737b8a079e6be1a2d"
   license "GPL-3.0-or-later"
   depends_on "node" => :build
   depends_on "rust" => :build

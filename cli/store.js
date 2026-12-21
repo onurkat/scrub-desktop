@@ -22,6 +22,24 @@ export function dataDir() {
     )
   );
 }
+export async function sharedDictionary() {
+  try {
+    const settings = JSON.parse(
+      await readFile(join(dataDir(), "settings.json"), "utf8"),
+    );
+    if (!settings || typeof settings !== "object" || Array.isArray(settings))
+      throw Error("Invalid settings");
+    if (
+      settings.dictionary !== undefined &&
+      !Array.isArray(settings.dictionary)
+    )
+      throw Error("Invalid dictionary");
+    return settings.dictionary ?? [];
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+}
 export async function atomicPrivate(file, data) {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   const temp = file + "." + randomUUID() + ".tmp";
@@ -71,6 +89,17 @@ export async function saveMapping(mapping) {
   try {
     const s = await loadStore(),
       id = randomUUID();
+    // Two clients may have continued the same mapping before this lock.
+    if (mapping.scope) {
+      for (const row of s.recent) {
+        if (row.mapping?.scope !== mapping.scope) continue;
+        for (const [key, entry] of Object.entries(row.mapping.placeholders)) {
+          const next = mapping.placeholders[key];
+          if (!next || next.value !== entry.value || next.category !== entry.category)
+            throw Error("Conflicting conversation labels");
+        }
+      }
+    }
     s.current = id;
     s.recent = [
       { id, time: new Date().toISOString(), mapping },

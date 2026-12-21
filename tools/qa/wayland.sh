@@ -18,9 +18,9 @@ trap 'kill "$app_pid" "$weston_pid" 2>/dev/null || true' EXIT
 sleep 3
 actual=$(timeout 5 .artifacts/sysroot/usr/bin/wl-paste --no-newline)
 printf 'Wayland result: %s\n' "$actual"
-test "$actual" = '[EMAIL_1]'
-printf '[EMAIL_1] [EMAIL_1]' | timeout 5 .artifacts/sysroot/usr/bin/wl-copy
+[[ "$actual" =~ ^\[EMAIL_1_[A-Z0-9]{6}\]$ ]]
+printf '%s %s' "$actual" "$actual" | timeout 5 .artifacts/sysroot/usr/bin/wl-copy
 GDK_BACKEND=wayland XDG_SESSION_TYPE=wayland SCRUB_DATA_DIR="$PWD/.artifacts/wayland-data" "$binary" --restore-clipboard
 sleep 1
-test "$(timeout 5 .artifacts/sysroot/usr/bin/wl-paste --no-newline)" = 'wayland@example.com wayland@example.com'
-printf 'Nested Weston: focused clipboard scrub, skip review and single-instance restore pass.\n'  
+test "$(timeout 5 .artifacts/sysroot/usr/bin/wl-paste --no-newline)" = "$actual $actual"
+printf 'Nested Weston preserved the masked clipboard while awaiting restore confirmation.\n'

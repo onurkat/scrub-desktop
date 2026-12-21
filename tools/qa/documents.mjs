@@ -27,6 +27,7 @@ try {
   await page.locator("#copy").click();
   await page.locator("#document-confirm").waitFor({ state: "visible" });
   assert.equal(await page.evaluate(() => qa.saved), undefined);
+  assert.match(await page.locator("#confirm-notices").textContent(), /Images not inspected: 2/);
   await page.keyboard.press("Escape");
   await page.locator("#document-confirm").waitFor({ state: "hidden" });
   assert.equal(await page.locator("#review").isVisible(), true);
@@ -40,10 +41,10 @@ try {
   assert.notDeepEqual(processed, source);
   await page.locator("#mapping-save").click();
   const mapping = await page.evaluate(() => qa.saved.bytes);
-  assert.equal(
-    JSON.parse(new TextDecoder().decode(new Uint8Array(mapping))).version,
-    1,
-  );
+  const exported = JSON.parse(new TextDecoder().decode(new Uint8Array(mapping)));
+  assert.equal(exported.version, 1);
+  assert.match(exported.scope, /^[A-Z0-9]{6}$/);
+  assert.equal(await page.evaluate(() => qa.store.recent[0].mapping.scope), exported.scope);
   await page.evaluate((bytes) => {
     qa.file = { name: "mapping.json", bytes };
   }, mapping);
@@ -62,6 +63,32 @@ try {
       "",
     );
   assert.equal(text(restored), text(source));
+  const [firstLabel] = Object.keys(exported.placeholders);
+  const incomplete = { ...exported, placeholders: { ...exported.placeholders } };
+  delete incomplete.placeholders[firstLabel];
+  await page.evaluate((mapping) => {
+    qa.file = { name: "incomplete.json", bytes: Array.from(new TextEncoder().encode(JSON.stringify(mapping))) };
+    delete qa.saved;
+  }, incomplete);
+  await page.locator("#choose-mapping").click();
+  await page.locator("#document-restore").click();
+  await page.locator("#document-warnings").waitFor({state:"visible"});
+  assert((await page.locator("#document-warnings").textContent()).includes(firstLabel));
+  assert(await page.locator("#document-save").isHidden());
+  assert(await page.locator("#document-preview").isHidden());
+  await page.evaluate((mapping) => {
+    qa.file = { name: "altered.txt", bytes: Array.from(new TextEncoder().encode(
+      Object.keys(mapping.placeholders)[0] + " EMAIL_2_" + mapping.scope,
+    )) };
+  }, incomplete);
+  await page.locator("#choose-document").click();
+  await page.locator("#document-restore").click();
+  await page.locator("#document-warnings").waitFor({state:"visible"});
+  assert.match(await page.locator("#document-warnings").textContent(), /EMAIL_2_/);
+  assert(await page.locator("#document-save").isHidden());
+  assert.equal(await page.locator("#document-preview").textContent(), "");
+  assert.equal(await page.evaluate(() => qa.saved), undefined);
+  console.log("Partial DOCX and malformed text labels stop preview and save.");
   await page.locator("#tab-dictionary").click();
   await page.evaluate(() => {
     qa.file = {
@@ -74,6 +101,11 @@ try {
     };
   });
   await page.locator("#import-csv").click();
+  assert.equal(await page.evaluate(() => qa.settings.dictionary.length), 0);
+  await page.locator("#import-no").click();
+  assert.equal(await page.evaluate(() => qa.settings.dictionary.length), 0);
+  await page.locator("#import-csv").click();
+  await page.locator("#import-yes").click();
   await page.waitForFunction(() => qa.settings.dictionary.length === 1);
   await page.locator("#dictionary-list button").first().click();
   await page.locator("#term").fill("Northstar Labs");

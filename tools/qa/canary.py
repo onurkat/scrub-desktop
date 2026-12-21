@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run under xvfb-run; never put the generated canary in arguments or logs."""
-import json, os, pathlib, subprocess, time, uuid
+import json, os, pathlib, re, subprocess, time, uuid
 root = pathlib.Path.cwd()
 data = root / '.artifacts/canary'
 data.mkdir(parents=True, exist_ok=True)
@@ -15,6 +15,12 @@ started = time.time()
 def clip(value): subprocess.run(['xclip','-selection','clipboard'], input=value, check=True)
 def read(): return subprocess.check_output(['xclip','-selection','clipboard','-o'])
 def action(flag): subprocess.run([binary,flag],env=env,check=True); time.sleep(.7)
+def confirm_restore(masked):
+    clip(masked)
+    action('--restore-clipboard')
+    assert read()==masked
+    subprocess.run(['xdotool','key','Tab','space','Tab','Return'],check=True)
+    time.sleep(.5)
 def scan(allowed=()):
     hits=[]
     paths=set(data.rglob('*'))
@@ -37,12 +43,14 @@ with open(data/'stdout','wb') as out,open(data/'stderr','wb') as err:
     app=subprocess.Popen([binary],env=env,stdout=out,stderr=err)
     try:
         time.sleep(2)
-        clip(canary);action('--scrub-clipboard');assert read()==b'[EMAIL_1]'
-        clip(b'[EMAIL_1] [EMAIL_1]');action('--restore-clipboard');assert read()==canary+b' '+canary
+        clip(canary);action('--scrub-clipboard');label=read()
+        assert re.fullmatch(rb'\[EMAIL_1_[A-Z0-9]{6}\]',label)
+        confirm_restore(label+b' '+label)
+        assert read()==canary+b' '+canary
         scan();assert not (data/'mappings.json').exists()
         # Explicit CLI persistence is read by the running desktop on its next action.
         result=subprocess.run(['node','cli/scrub.js','--keep'],input=canary,env=env,capture_output=True,check=True)
-        clip(result.stdout);action('--restore-clipboard');assert read().strip()==canary
+        confirm_restore(result.stdout);assert read().strip()==canary
         mapping=data/'mappings.json';assert mapping.stat().st_mode&0o777==0o600
         assert canary in mapping.read_bytes();scan((mapping,))
         text=canary+b' next-'+canary

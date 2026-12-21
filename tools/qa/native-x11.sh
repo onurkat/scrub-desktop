@@ -20,10 +20,14 @@ SCRUB_DATA_DIR="$data" "$binary" --scrub-clipboard
 sleep 1
 xdotool key Return
 sleep 0.3
-test "$(xclip -selection clipboard -o)" = '[EMAIL_1]'
-printf '[EMAIL_1] [EMAIL_1]' | xclip -selection clipboard
+label=$(xclip -selection clipboard -o)
+[[ "$label" =~ ^\[EMAIL_1_[A-Z0-9]{6}\]$ ]]
+printf '%s %s' "$label" "$label" | xclip -selection clipboard
 xdotool key ctrl+alt+r
 sleep 1
+test "$(xclip -selection clipboard -o)" = "$label $label"
+xdotool key Tab space Tab Return
+sleep 0.5
 test "$(xclip -selection clipboard -o)" = 'private@example.com private@example.com'
 test ! -e "$data/mappings.json"
 printf 'X11 hotkey review, Escape cancellation, single-instance scrub and repeated-token restore pass.\n'

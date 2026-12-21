@@ -30,40 +30,57 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await bridge(page);
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  await page.waitForFunction(() =>
-    document.querySelector("#status").textContent.startsWith("Ready."),
-  );
+  await page.waitForFunction(() => window.qa.action);
   await page.locator("#from-clipboard").click();
   await page.locator("#review").waitFor({ state: "visible" });
-  assert.equal(
-    await page.locator("#output").textContent(),
-    "[EMAIL_1] [EMAIL_2]",
-  );
+  const initial = await page.locator("#output").textContent();
+  assert.match(initial, /^\[EMAIL_1_([A-Z0-9]{6})\] \[EMAIL_2_\1\]$/);
+  const [one, two] = initial.split(" ");
+  const code = one.slice(-7, -1);
   await page.locator(".match button").first().click();
   assert.equal(
     await page.locator("#output").textContent(),
-    "a@example.com [EMAIL_1]",
+    "a@example.com " + one,
   );
   for (const panel of ["#matches", "#output"]) {
     assert.deepEqual(await page.locator(panel + " mark").allTextContents(), [
-      "[EMAIL_1]",
+      one,
     ]);
   }
   await page.locator("#copy").click();
+  assert.equal(await page.evaluate(() => qa.clipboard), "a@example.com b@example.com");
+  await page.locator("#warning-yes").click();
+  await page.waitForFunction(() => qa.hidden);
   assert.equal(
     await page.evaluate(() => qa.clipboard),
-    "a@example.com [EMAIL_1]",
+    "a@example.com " + one,
   );
-  await page.evaluate(() => {
-    qa.clipboard = "[EMAIL_1] [EMAIL_1] [EMAIL_99]";
-  });
+  const partial = [one, one, "[EMAIL_99]"].join(" ");
+  await page.evaluate(value => { qa.clipboard = value; }, partial);
   await page.locator("#tab-restore").click();
   await page.locator("#restore-clipboard").click();
-  assert.equal(
-    await page.evaluate(() => qa.clipboard),
-    "b@example.com b@example.com [EMAIL_99]",
-  );
+  await page.locator("#unknown").waitFor({ state: "visible" });
+  assert.equal(await page.evaluate(() => qa.clipboard), partial);
+  assert(await page.locator("#copy-restored").isHidden());
+  assert.equal(await page.locator("#restored").textContent(), "");
   assert.match(await page.locator("#unknown").textContent(), /EMAIL_99/);
+  const complete = one + " " + one;
+  await page.evaluate(value => { qa.clipboard = value; }, complete);
+  await page.locator("#restore-clipboard").click();
+  await page.locator("#restored").waitFor();
+  assert.equal(await page.evaluate(() => qa.clipboard), complete);
+  assert(await page.locator("#copy-restored").isDisabled());
+  await page.locator("#verify-reply").check();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => qa.clipboard), complete);
+  assert(await page.locator("#copy-restored").isHidden());
+  assert.equal(await page.locator("#restored").textContent(), "");
+  await page.locator("#restore-clipboard").click();
+  await page.locator("#restored").waitFor();
+  assert(await page.locator("#copy-restored").isDisabled());
+  await page.locator("#verify-reply").check();
+  await page.locator("#copy-restored").click();
+  assert.equal(await page.evaluate(() => qa.clipboard), "b@example.com b@example.com");
   await page.locator("#tab-dictionary").click();
   await page.locator("#term").fill("Northstar");
   await page.locator("#aliases").fill("NS");
@@ -74,7 +91,7 @@ try {
   await page.locator("#run").click();
   assert.equal(
     await page.locator("#output").textContent(),
-    "[PERSON_1] and [PERSON_1]",
+    "[PERSON_1_" + code + "] and [PERSON_1_" + code + "]",
   );
   await page.locator("#tab-settings").click();
   assert.equal(
@@ -87,6 +104,7 @@ try {
     "restore",
     "dictionary",
     "documents",
+    "api",
     "settings",
   ]) {
     await page.locator("#tab-" + view).click();
@@ -102,9 +120,8 @@ try {
     );
   }
   for (const [clipboard, error, notice] of [
-    ["", false, "Nothing to scrub"],
-    ["", true, "Nothing to scrub"],
-    ["ordinary sentence", false, "No sensitive details"],
+    ["", false, "Copy some text first"],
+    ["", true, "Copy some text first"],
   ]) {
     await page.evaluate(
       async ({ clipboard, error }) => {
@@ -126,22 +143,29 @@ try {
   await page.evaluate(async () => {
     qa.clipboardError = false;
     qa.settings.skipReview = true;
+    qa.hidden = false;
+    qa.clipboard = "ordinary sentence";
+    await qa.action({ payload: "scrub" });
+  });
+  assert.equal(await page.evaluate(() => qa.hidden), false);
+  assert.equal(await page.locator("#review-warning").isVisible(), true);
+  await page.locator("#cancel").click();
+  await page.evaluate(async () => {
     qa.clipboard = "new@example.com";
     await qa.action({ payload: "scrub" });
   });
-  assert.match(await page.evaluate(() => qa.clipboard), /^\[EMAIL_\d+\]$/);
+  assert.equal(await page.evaluate(() => qa.clipboard), two);
   await page.evaluate(async () => {
     qa.settings.skipReview = false;
     qa.clipboard = "new@example.com next@example.com";
     await qa.action({ payload: "scrub" });
   });
   const continued = await page.locator("#output").textContent();
-  assert.match(continued, /^\[EMAIL_2\] \[EMAIL_3\]$/);
+  assert.equal(continued, two + " [EMAIL_3_" + code + "]");
   await page.locator("#new-conversation").click();
-  assert.equal(
-    await page.locator("#output").textContent(),
-    "[EMAIL_1] [EMAIL_2]",
-  );
+  const fresh = await page.locator("#output").textContent();
+  assert.match(fresh, /^\[EMAIL_1_([A-Z0-9]{6})\] \[EMAIL_2_\1\]$/);
+  assert.notEqual(fresh, initial);
   await mkdir("qa/screens", { recursive: true });
   for (const lang of ["en", "de", "ar"]) {
     const reviewPage = await b.newPage({
@@ -198,12 +222,12 @@ try {
   await mac.goto(`http://127.0.0.1:${server.address().port}`);
   await mac.waitForFunction(() => qa.action);
   await mac.locator("#tab-settings").click();
-  assert.equal(await mac.locator("#scrub-shortcut").inputValue(), "⌃⌥S");
-  assert.match(await mac.evaluate(() => qa.menuLabels.scrubClipboard), /⌃⌥S/);
+  assert.equal(await mac.locator("#scrub-shortcut").inputValue(), "Control+Option+S");
+  assert.match(await mac.evaluate(() => qa.menuLabels.scrubClipboard), /Control\+Option\+S/);
   const welcome = await mac
     .locator("[data-i18n=welcomeClipboard]")
     .textContent();
-  assert(welcome.includes("⌃⌥S") && welcome.includes("⌃⌥R"));
+  assert(welcome.includes("Control+Option+S") && welcome.includes("Control+Option+R"));
   await mac.locator("#save-shortcuts").click();
   assert.equal(
     await mac.evaluate(() => qa.settings.scrubShortcut),

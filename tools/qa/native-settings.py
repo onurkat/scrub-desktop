@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import gi, os, subprocess, time, pathlib, json
+import gi, os, re, subprocess, time, pathlib, json
 
 gi.require_version('Atspi','2.0')
 from gi.repository import Atspi
@@ -38,12 +38,14 @@ with open(data/'stdout','wb') as out, open(data/'stderr','wb') as err:
   desktop=Atspi.get_desktop(0)
   accessible=wait(lambda:next((n for n in children(desktop) if n.get_process_id()==app.pid),None),'App accessibility tree',seconds=45)
   click('Settings','page tab')
-  entry=find('Scrub clipboard','entry');assert entry.get_component_iface().grab_focus();key('ctrl+alt+u');click('Save shortcuts','push button');wait(lambda:saved()['scrubShortcut']=='Ctrl+Alt+U','Shortcut settings not saved')
+  entry=find('Review clipboard','entry');assert entry.get_component_iface().grab_focus();key('ctrl+alt+u');click('Save shortcuts','push button');wait(lambda:saved()['scrubShortcut']=='Ctrl+Alt+U','Shortcut settings not saved')
   clip('first@example.com second@example.com +44 7700 900123');key('ctrl+alt+u')
-  click('Keep original','toggle button');click('Keep all in this category','push button',index=1);click('Copy scrubbed text','push button')
-  wait(lambda:read()=='first@example.com [EMAIL_1] +44 7700 900123','Per-item/category review mismatch')
+  click('Leave visible','toggle button');click('Leave category visible','push button',index=1);click('Copy masked text','push button')
+  assert read()=='first@example.com second@example.com +44 7700 900123'
+  key('Tab');key('Return')
+  wait(lambda:re.fullmatch(r'first@example\.com \[EMAIL_1_[A-Z0-9]{6}\] \+44 7700 900123',read()),'Per-item/category review mismatch')
   holder=subprocess.Popen(['.artifacts/hold-shortcut'],stdin=subprocess.PIPE,stdout=subprocess.PIPE);assert holder.stdout.readline().strip()==b'ready'
-  action('--open');click('Settings','page tab');entry=find('Scrub clipboard','entry');entry.get_component_iface().grab_focus()
+  action('--open');click('Settings','page tab');entry=find('Review clipboard','entry');entry.get_component_iface().grab_focus()
   # The external grab prevents the recorder receiving this combination. Set only
   # the readonly DOM input through the accessibility text interface is forbidden;
   # instead record first, then reserve it before Save.
@@ -54,9 +56,9 @@ with open(data/'stdout','wb') as out, open(data/'stderr','wb') as err:
   assert 'unavailable' in text,'Missing conflict error'
   holder.stdin.close();holder.wait();holder=None
   click('Start at login','check box');wait(lambda:(pathlib.Path.home()/'.config/autostart/Scrub.desktop').exists(),'Autostart entry missing');click('Start at login','check box');wait(lambda:not (pathlib.Path.home()/'.config/autostart/Scrub.desktop').exists(),'Autostart entry retained')
-  click('Keep mappings on this device','check box');wait(lambda:(data/'mappings.json').exists(),'Opt-in mapping not saved');assert (data/'mappings.json').stat().st_mode&0o777==0o600
+  click('Storage');click('Keep mappings on this device','check box');wait(lambda:(data/'mappings.json').exists(),'Opt-in mapping not saved');assert (data/'mappings.json').stat().st_mode&0o777==0o600
   click('Clear all mappings','push button');click('Delete','push button');wait(lambda:not (data/'mappings.json').exists(),'Mapping clear failed')
-  clip('cancel@example.com');key('ctrl+alt+u');find('Copy scrubbed text','push button');key('Escape');assert read()=='cancel@example.com'
+  clip('cancel@example.com');key('ctrl+alt+u');find('Copy masked text','push button');key('Escape');assert read()=='cancel@example.com'
  finally:
   if app.poll() is None and saved().get('autostart'):
    action('--open');click('Settings','page tab');click('Start at login','check box')

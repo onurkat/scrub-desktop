@@ -33,12 +33,35 @@ try {
         "restore",
         "dictionary",
         "documents",
+        "api",
         "settings",
       ]) {
         await page.locator("#tab-" + view).click();
         if (view === "scrub") {
           await page.locator("#input").fill("alex@example.com +44 7700 900123");
           await page.locator("#run").click();
+          await page.locator("#copy").click();
+        }
+        if (view === "restore") {
+          await page.locator("#answer").fill(await page.evaluate(() => qa.clipboard));
+          await page.locator("#restore-run").click();
+          await page.locator("#verify-reply").waitFor();
+          assert.equal(await page.locator("#restore-check span").textContent(), dict.verifyReply);
+          assert(await page.locator("#copy-restored").isDisabled());
+          await page.locator("#verify-reply").check();
+          assert(await page.locator("#copy-restored").isEnabled());
+        }
+        if (view === "api") {
+          assert.equal(await page.locator("#copy-doctor").textContent(), dict.apiCopy);
+          for (const client of ["claude", "codex", "openai"]) {
+            await page.locator("#api-client").selectOption(client);
+            const hint = await page.locator("#api-requirements").textContent();
+            assert.match(hint, /API_KEY/);
+            assert.doesNotMatch(hint, /\$[12]/);
+            if (client === "codex") assert.match(hint, /Codex CLI/);
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+              false, lang + "/" + width + "/" + client);
+          }
         }
         if (view === "documents") {
           await page.evaluate((bytes) => {
@@ -94,7 +117,7 @@ try {
     JSON.stringify(results, null, 2) + "\n",
   );
   console.log(
-    `${results.length} localized views passed at 480/800 pixels; 30 screenshots saved.`,
+    `${results.length} localized views passed at 480/800 pixels; 36 screenshots saved.`,
   );
 } finally {
   await b.close();

@@ -14,7 +14,10 @@
         <svg class="logo" aria-hidden="true" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#191914"/><path d="M44 18H26a8 8 0 0 0 0 16h12a8 8 0 0 1 0 16H18" fill="none" stroke="#ff542d" stroke-width="7" stroke-linecap="round"/></svg>
         <strong>Scrub</strong>
       </div>
-      <span data-i18n="tier"></span>
+      <button class="text-action" id="language-link" aria-controls="settings">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+        <span id="active-language"></span>
+      </button>
     </header>
     <main>
       <nav role="tablist" data-i18n-attr="aria-label:navLabel">
@@ -47,41 +50,60 @@
         ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4"/></svg><span data-i18n="tabDocuments"></span></button
         ><button
           role="tab"
+          id="tab-api"
+          aria-controls="api"
+          aria-selected="false"
+          tabindex="-1"
+        ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 5 6 7-6 7m8 0h8"/></svg><span data-i18n="tabApi"></span></button
+        ><button
+          role="tab"
           id="tab-settings"
           aria-controls="settings"
           aria-selected="false"
           tabindex="-1"
         ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 0-6 0 3 3 0 1 0 6 0M18 17a3 3 0 1 0-6 0 3 3 0 1 0 6 0"/></svg><span data-i18n="tabSettings"></span></button>
       </nav>
-      <section id="welcome" hidden class="welcome">
-        <h1 data-i18n="welcomeTitle"></h1>
-        <p data-i18n="welcomeClipboard"></p>
-        <p data-i18n="welcomeDictionary"></p>
-        <div class="actions">
-          <button id="sample" class="primary" data-i18n="trySample"></button
-          ><button id="dismiss-welcome" data-i18n="gotIt"></button>
-        </div>
-      </section>
       <p id="status" role="status" aria-live="polite"></p>
       <section id="scrub" role="tabpanel" aria-labelledby="tab-scrub">
         <div class="heading">
           <div>
             <h1 data-i18n="scrubHeading"></h1>
-            <p data-i18n="scrubIntro"></p>
+            <p id="scrub-intro" data-i18n="scrubIntro"></p>
             <p id="review-count" aria-live="polite"></p>
           </div>
+          <svg id="letter" aria-hidden="true" viewBox="0 0 154 84">
+            <g transform="rotate(-7 76 41)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 11h111v64H18z" fill="var(--ink)" stroke="var(--ink)" stroke-width="2"/>
+              <path d="M12 6h111v64H12z" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
+              <path d="M23 20h30m8 0h14M23 33h24m8 0h50M23 45h79M23 57h34m8 0h22" stroke="var(--ink)" stroke-width="2.3"/>
+              <path d="m84 17 24 1-25 4 27-2m-61 12 39-2-40 6 38-2M23 55l16-1-17 6 18-2" stroke="var(--accent)" stroke-width="5"/>
+            </g>
+            <path d="m110 62 7-13 23-27 8 7-24 27z" fill="var(--accent)" stroke="var(--ink)" stroke-width="2.3" stroke-linejoin="round"/>
+            <path d="m117 49 7 7m11-28 8 7" stroke="var(--ink)" stroke-width="2"/>
+          </svg>
           <button id="open-full" data-i18n="actionTitle"></button>
         </div>
-        <label for="input" data-i18n="originalLabel"></label
-        ><textarea
-          id="input"
-          rows="5"
-          data-i18n-attr="placeholder:originalPlaceholder"
-        ></textarea>
-        <div class="actions" id="compose-actions">
-          <button id="run" class="primary" data-i18n="scrubButton"></button
-          ><button id="from-clipboard" data-i18n="scrubClipboard"></button>
+        <div id="welcome" hidden class="welcome">
+          <p id="welcome-help" data-i18n="welcomeClipboard"></p>
+          <button id="dismiss-welcome" class="text-action" data-i18n-attr="aria-label:gotIt;title:gotIt">×</button>
         </div>
+        <div id="paper">
+          <div class="paper-heading">
+            <label for="input" data-i18n="originalLabel"></label>
+            <button id="sample" class="text-action" data-i18n="trySample"></button>
+          </div>
+          <textarea id="input" autocomplete="off" spellcheck="false" rows="5"
+            data-i18n-attr="placeholder:originalPlaceholder"></textarea>
+          <div class="actions" id="compose-actions">
+            <button id="run" class="primary" disabled data-i18n="scrubButton"></button>
+            <button id="from-clipboard" data-i18n="scrubClipboard"></button>
+          </div>
+        </div>
+        <button id="api-intro" aria-controls="api">
+          <strong data-i18n="apiTitle"></strong>
+          <span dir="ltr">OpenAI · Anthropic · Gemini · Claude Code</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" fill="none" stroke-width="2"><path d="M2 12h19m-8-8 8 8-8 8"/></svg>
+        </button>
         <div id="review" hidden>
           <div class="detections">
             <h2 data-i18n="detectedHeading"></h2>
@@ -90,10 +112,12 @@
           <div class="preview">
             <h2 data-i18n="readyHeading"></h2>
             <pre id="output" tabindex="0"></pre>
+            <p id="review-warning" role="status" tabindex="-1" hidden></p>
             <div class="actions" id="review-actions">
               <button id="copy" class="primary" data-i18n="copyScrubbed"></button>
               <button id="cancel" data-i18n="barCancel"></button>
-              <button id="new-conversation" data-i18n="newConversation"></button>
+              <button id="new-conversation" aria-describedby="reset-note" data-i18n="newConversation"></button>
+              <p id="reset-note" data-i18n="resetNote"></p>
             </div>
             <details>
               <summary data-i18n="originalLabel"></summary>
@@ -112,8 +136,17 @@
         <p data-i18n="restoreHelp"></p>
         <label for="recent" data-i18n="recentLabel"></label
         ><select id="recent"></select
-        ><label for="answer" data-i18n="answerLabel"></label
-        ><textarea id="answer" rows="6"></textarea>
+        ><details id="mapping-details" hidden>
+          <summary data-i18n="previewMapping"></summary>
+          <label for="conversation-name" data-i18n="conversationName"></label>
+          <div class="inline-name">
+            <input id="conversation-name" maxlength="48" autocomplete="off" spellcheck="false" />
+            <button id="name-save" data-i18n="saveName"></button>
+          </div>
+          <pre id="mapping-preview" tabindex="0"></pre>
+        </details>
+        <label for="answer" data-i18n="answerLabel"></label
+        ><textarea id="answer" rows="4" autocomplete="off" spellcheck="false"></textarea>
         <div class="actions">
           <button
             id="restore-run"
@@ -122,9 +155,13 @@
           ></button
           ><button id="restore-clipboard" data-i18n="restoreClipboard"></button>
         </div>
-        <p id="unknown"></p>
+        <p id="unknown" role="status" tabindex="-1"></p>
         <pre id="restored" hidden tabindex="0"></pre>
-        <button id="copy-restored" hidden data-i18n="copyRestored"></button>
+        <label class="check" id="restore-check" hidden>
+          <input id="verify-reply" type="checkbox" autocomplete="off" />
+          <span data-i18n="verifyReply"></span>
+        </label>
+        <button id="copy-restored" class="primary" disabled hidden data-i18n="copyRestored"></button>
       </section>
       <section
         id="dictionary"
@@ -134,7 +171,7 @@
       >
         <h1 data-i18n="dictionaryHeading"></h1>
         <p data-i18n="dictionaryIntro"></p>
-        <label for="dictionary-search" data-i18n="searchTerms"></label
+        <label id="search-label" for="dictionary-search" data-i18n="searchTerms"></label
         ><input id="dictionary-search" type="search" />
         <div class="actions">
           <button id="import-csv" data-i18n="importCsv"></button
@@ -174,8 +211,8 @@
         hidden
       >
         <h1 data-i18n="tabDocuments"></h1>
-        <p data-i18n="documentHint"></p>
-        <div id="drop-zone" tabindex="0">
+        <p id="document-hint" data-i18n="documentHint"></p>
+        <div id="drop-zone">
           <svg aria-hidden="true" viewBox="0 0 76 72" fill="none">
             <path d="M16 16 52 6l12 48-36 10z" fill="var(--accent)" stroke="currentColor" stroke-width="1.5"/>
             <path d="M15 10h40v51H15z" fill="var(--surface)" stroke="currentColor" stroke-width="1.5"/>
@@ -196,7 +233,7 @@
           />
         </div>
         <div class="actions">
-          <button id="document-scrub" class="primary" disabled data-i18n="scrubButton"></button
+          <button id="document-scrub" class="primary" disabled data-i18n="reviewDocument"></button
           ><button id="choose-mapping" data-i18n="chooseMapping"></button
           ><button
             id="document-restore"
@@ -204,12 +241,58 @@
             data-i18n="restoreDocument"
           ></button>
         </div>
-        <ul id="document-warnings" role="status" hidden></ul>
+        <p id="mapping-name" hidden></p>
+        <ul id="document-warnings" role="status" tabindex="0" hidden></ul>
         <pre id="document-preview" hidden tabindex="0"></pre>
         <div class="actions">
           <button id="document-save" class="primary" hidden data-i18n="saveDocument"></button
           ><button id="mapping-save" hidden data-i18n="exportMapping"></button>
         </div>
+      </section>
+      <section id="api" role="tabpanel" aria-labelledby="tab-api" hidden>
+        <h1 data-i18n="apiTitle"></h1>
+        <p data-i18n="apiProcess"></p>
+        <p data-i18n="apiTraffic"></p>
+        <ol id="api-steps">
+          <li>
+            <p data-i18n="apiCheck"></p>
+            <div class="command">
+              <code id="doctor-command" dir="ltr">scrub doctor</code>
+              <button id="copy-doctor" data-i18n="apiCopy" aria-describedby="doctor-command"></button>
+            </div>
+          </li>
+          <li>
+            <div class="client-line">
+              <label for="api-client" data-i18n="apiClient"></label>
+              <select id="api-client" dir="ltr">
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Gemini</option>
+                <option value="claude">Claude Code</option>
+                <option value="codex">Codex CLI</option>
+              </select>
+            </div>
+            <p id="api-requirements"></p>
+            <div class="command">
+              <code id="run-command" dir="ltr"></code>
+              <button id="copy-run" data-i18n="apiCopy" aria-describedby="run-command api-requirements"></button>
+            </div>
+            <div class="api-more">
+              <p id="api-route" dir="ltr"></p>
+              <button id="api-guide" class="text-action" data-i18n="apiCopyGuide"></button>
+            </div>
+          </li>
+          <li>
+            <p data-i18n="apiVerify"></p>
+            <details id="api-proof">
+              <summary data-i18n="apiExample"></summary>
+              <code dir="ltr">scrub doctor → PASS 3/3 providers, 5/5 routes. Local fixtures only.</code>
+              <code dir="ltr">scrub run → Scrub: 1 completed, 0 blocked, 0 failed.</code>
+            </details>
+          </li>
+        </ol>
+        <p id="api-status" role="status"></p>
+        <a href="https://github.com/onurkat/scrub-desktop">Scrub CLI · GitHub</a>
       </section>
       <section
         id="settings"
@@ -217,7 +300,13 @@
         aria-labelledby="tab-settings"
         hidden
       >
-        <h1 data-i18n="settingsHeading"></h1>
+        <h1 data-i18n="tabSettings"></h1>
+        <div class="settings-language">
+          <label for="language" data-i18n="language"></label>
+          <select id="language"></select>
+        </div>
+        <details class="setting" open>
+        <summary data-i18n="shortcuts"></summary>
         <fieldset>
           <legend data-i18n="shortcutLabel"></legend>
           <label for="scrub-shortcut" data-i18n="scrubClipboard"></label
@@ -235,29 +324,43 @@
             ><code>scrub-desktop --restore-clipboard</code>
           </div>
         </fieldset>
+        <label class="check">
+          <input id="skip-review" type="checkbox" /><span data-i18n="skipReview"></span>
+        </label>
+        <label class="check">
+          <input id="autostart" type="checkbox" /><span data-i18n="autostart"></span>
+        </label>
+        </details>
+        <details class="setting">
+        <summary data-i18n="detectionOptions"></summary>
         <fieldset>
-          <legend data-i18n="detectionOptions"></legend>
           <p data-i18n="detectionHelp"></p>
           <div id="detectors"></div><label for="name-exceptions" data-i18n="nameExceptions"></label><textarea id="name-exceptions" rows="3"></textarea>
         </fieldset>
+        </details>
+        <details class="setting">
+        <summary data-i18n="storage"></summary>
         <label class="check"
-          ><input id="skip-review" type="checkbox" /><span
-            data-i18n="skipReview"
-          ></span></label
-        ><label class="check"
           ><input id="keep-mappings" type="checkbox" /><span
             data-i18n="keepMappings"
           ></span
         ></label>
         <p class="hint" data-i18n="privacyStorage"></p>
-        <button id="clear-mappings" data-i18n="clearAll"></button
-        ><label class="check"
-          ><input id="autostart" type="checkbox" /><span
-            data-i18n="autostart"
-          ></span></label
-        ><label for="language" data-i18n="language"></label
-        ><select id="language"></select>
-        <h2 data-i18n="about"></h2>
+        <button id="clear-mappings" data-i18n="clearAll"></button>
+        </details>
+        <section id="integration">
+          <h2>API · Codex CLI · Claude Code · Gemini CLI</h2>
+          <p data-i18n="apiScope"></p>
+          <button class="text-action" id="api-settings" aria-controls="api" data-i18n="apiTitle"></button>
+          <details>
+            <summary data-i18n="hooksUnknown"></summary>
+            <code dir="ltr">scrub hook check claude-code --project</code>
+            <code dir="ltr">scrub hook check gemini --project</code>
+            <a href="https://github.com/onurkat/scrub-desktop">github.com/onurkat/scrub-desktop</a>
+          </details>
+        </section>
+        <details class="setting">
+        <summary data-i18n="about"></summary>
         <p>Scrub <span id="version"></span> · GPL-3.0-or-later</p>
         <p>
           <a href="https://github.com/onurkat/scrub-desktop"
@@ -268,10 +371,31 @@
             data-i18n="sponsor"
           ></a>
         </p>
+        </details>
       </section>
     </main>
     <footer data-i18n="footer"></footer>
-    <dialog id="confirmation">
+    <dialog id="import-dialog" aria-labelledby="import-title">
+      <h2 id="import-title" data-i18n="importCsv"></h2>
+      <div class="actions">
+        <label class="check"><input type="radio" name="import-mode" value="merge" checked /><span data-i18n="merge"></span></label>
+        <label class="check"><input type="radio" name="import-mode" value="replace" /><span data-i18n="replaceDictionary"></span></label>
+      </div>
+      <p id="import-counts" role="status"></p>
+      <pre id="import-preview" tabindex="0"></pre>
+      <div class="actions">
+        <button id="import-no" data-i18n="barCancel"></button>
+        <button id="import-yes" class="primary" data-i18n="importCsv"></button>
+      </div>
+    </dialog>
+    <dialog id="warning-confirm" aria-labelledby="warning-text">
+      <p id="warning-text"></p>
+      <form method="dialog" class="actions">
+        <button id="warning-no" value="cancel" data-i18n="barCancel"></button>
+        <button id="warning-yes" value="save" class="primary"></button>
+      </form>
+    </dialog>
+    <dialog id="confirmation" aria-labelledby="confirmation-text">
       <p id="confirmation-text"></p>
       <div class="actions">
         <button id="confirm-no" data-i18n="barCancel"></button
@@ -280,6 +404,7 @@
     </dialog>
     <dialog id="document-confirm" aria-labelledby="document-confirm-text">
       <p id="document-confirm-text" data-i18n="docxGeneral"></p>
+      <ul id="confirm-notices"></ul>
       <form method="dialog" class="actions">
         <button id="document-cancel" value="cancel" data-i18n="barCancel"></button>
         <button id="document-save-anyway" value="save" data-i18n="saveAnyway"></button>

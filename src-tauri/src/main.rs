@@ -21,6 +21,7 @@ struct AppState {
     pending: Vec<String>,
     settings: Value,
     mappings: Value,
+    copying: bool,
     shortcut_error: bool,
 }
 type Shared = Mutex<AppState>;
@@ -76,7 +77,7 @@ fn shortcuts(app: &tauri::AppHandle, settings: &Value) -> Result<(), String> {
 fn bootstrap(app: tauri::AppHandle, state: State<Shared>) -> Result<Value, String> {
     let dir = storage::directory(&app)?;
     let mut s = state.lock().map_err(|_| "stateError")?;
-    if dir.join("mappings.json").exists() {
+    if !s.copying && dir.join("mappings.json").exists() {
         s.mappings = storage::mappings(&dir)?;
         s.settings["keepMappings"] = json!(true);
     }
@@ -100,8 +101,7 @@ async fn read_clipboard(app: tauri::AppHandle) -> Result<String, String> {
         .read_text()
         .map_err(|_| "clipboardEmpty".into())
 }
-#[tauri::command]
-async fn write_clipboard(app: tauri::AppHandle, text: String) -> Result<(), String> {
+async fn write_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if wayland() {
         return wayland_clipboard::write(app, text).await;
@@ -109,6 +109,35 @@ async fn write_clipboard(app: tauri::AppHandle, text: String) -> Result<(), Stri
     app.clipboard()
         .write_text(text)
         .map_err(|_| "clipboardError".into())
+}
+#[tauri::command]
+async fn write_clipboard(
+    app: tauri::AppHandle,
+    text: String,
+    mappings: Option<Value>,
+) -> Result<Option<Value>, String> {
+    let Some(next) = mappings else {
+        return write_text(app, text).await.map(|_| None);
+    };
+    validate_store(&next)?;
+    let state = app.state::<Shared>();
+    let pending = {
+        let mut s = state.lock().map_err(|_| "stateError")?;
+        if s.copying {
+            return Err("storeBusy".into());
+        }
+        let dir = (s.settings["keepMappings"] == true)
+            .then(|| storage::directory(&app))
+            .transpose()?;
+        let pending = storage::PendingCopy::reserve(dir.as_deref(), &s.mappings, &next)?;
+        s.copying = true;
+        pending
+    };
+    let result = write_text(app.clone(), text).await;
+    let mut s = state.lock().map_err(|_| "stateError")?;
+    s.copying = false;
+    s.mappings = pending.finish(result)?;
+    Ok(Some(s.mappings.clone()))
 }
 #[tauri::command]
 fn notify(app: tauri::AppHandle, message: String) -> Result<(), String> {
@@ -144,6 +173,9 @@ fn save_settings(
     if !value.is_object() {
         return Err("settingsError".into());
     }
+    if s.copying {
+        return Err("storeBusy".into());
+    }
     let mut next = s.settings.clone();
     for (key, v) in value.as_object().ok_or("settingsError")? {
         if next.get(key).is_none() {
@@ -154,6 +186,9 @@ fn save_settings(
     let changed = next["scrubShortcut"] != s.settings["scrubShortcut"]
         || next["restoreShortcut"] != s.settings["restoreShortcut"];
     if changed {
+        if next["scrubShortcut"] == next["restoreShortcut"] {
+            return Err("shortcutConflict".into());
+        }
         app.global_shortcut()
             .unregister_all()
             .map_err(|_| "shortcutConflict")?;
@@ -189,16 +224,27 @@ fn save_settings(
     s.settings = next.clone();
     Ok(next)
 }
-#[tauri::command]
-fn set_mappings(app: tauri::AppHandle, state: State<Shared>, value: Value) -> Result<(), String> {
+fn validate_store(value: &Value) -> Result<(), String> {
     if value["version"] != 1
         || !value["recent"].is_array()
         || value["recent"].as_array().is_some_and(|v| v.len() > 10)
     {
         return Err("mappingError".into());
     }
-    let mut value = value;
+    Ok(())
+}
+#[tauri::command]
+fn set_mappings(
+    app: tauri::AppHandle,
+    state: State<Shared>,
+    value: Value,
+) -> Result<Value, String> {
+    validate_store(&value)?;
     let mut s = state.lock().map_err(|_| "stateError")?;
+    if s.copying {
+        return Err("storeBusy".into());
+    }
+    let mut value = storage::merge_mappings(&s.mappings, &value)?;
     if s.settings["keepMappings"] == true {
         let dir = storage::directory(&app)?;
         let _lock = storage::Lock::acquire(&dir)?;
@@ -206,17 +252,21 @@ fn set_mappings(app: tauri::AppHandle, state: State<Shared>, value: Value) -> Re
         storage::atomic(&dir.join("mappings.json"), &value)?;
     }
     s.mappings = value;
-    Ok(())
+    Ok(s.mappings.clone())
 }
 #[tauri::command]
 fn clear_mappings(app: tauri::AppHandle, state: State<Shared>) -> Result<(), String> {
+    let mut s = state.lock().map_err(|_| "stateError")?;
+    if s.copying {
+        return Err("storeBusy".into());
+    }
     let dir = storage::directory(&app)?;
     let _lock = storage::Lock::acquire(&dir)?;
     let path = dir.join("mappings.json");
     if path.exists() {
         fs::remove_file(path).map_err(|_| "storageError")?;
     }
-    state.lock().map_err(|_| "stateError")?.mappings = storage::empty_store();
+    s.mappings = storage::empty_store();
     Ok(())
 }
 #[tauri::command]
@@ -243,7 +293,12 @@ async fn choose_file(app: tauri::AppHandle, kind: String) -> Result<Option<Value
     Ok(Some(json!({"name":name,"bytes":bytes})))
 }
 #[tauri::command]
-async fn save_file(app: tauri::AppHandle, name: String, bytes: Vec<u8>) -> Result<bool, String> {
+async fn save_file(
+    app: tauri::AppHandle,
+    name: String,
+    bytes: Vec<u8>,
+    mappings: Option<Value>,
+) -> Result<bool, String> {
     let safe = std::path::Path::new(&name)
         .file_name()
         .and_then(|s| s.to_str())
@@ -252,6 +307,11 @@ async fn save_file(app: tauri::AppHandle, name: String, bytes: Vec<u8>) -> Resul
         return Ok(false);
     };
     let path = chosen.into_path().map_err(|_| "fileError")?;
+    // Reserve the labels after the user selects a destination, but before
+    // truncating a file or exporting labels that conflict with a CLI update.
+    if let Some(next) = mappings {
+        set_mappings(app.clone(), app.state::<Shared>(), next)?;
+    }
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -466,6 +526,7 @@ fn main() {
                 pending: action.into_iter().map(str::to_string).collect(),
                 settings,
                 mappings,
+                copying: false,
                 shortcut_error,
             }));
             let theme = app

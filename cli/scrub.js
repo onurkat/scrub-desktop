@@ -1,22 +1,37 @@
 #!/usr/bin/env node
 import { loadLocale } from "./locale.js";
 import { hookMain } from "./hooks.js";
+import { proxyMain } from "./proxy.js";
+import { runMain } from "./run.js";
+import { doctorMain } from "./doctor.js";
 import { docxWarnings } from "./docx-warnings.js";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { scrub } from "../engine/scrub.js";
 import { restoreDetailed, validateMapping } from "../engine/restore.js";
+import { finalizeCSV, restoreCSV } from "../engine/csv.js";
 import { restoreDocx } from "../engine/docx.js";
 import { importDictionary } from "../engine/dictionary.js";
-import { atomicPrivate, lastMapping, saveMapping } from "./store.js";
+import {
+  atomicPrivate,
+  lastMapping,
+  saveMapping,
+  sharedDictionary,
+} from "./store.js";
 const usage = `Usage: scrub [FILE|-] [--out FILE] [--dictionary CSV] [--policy JSON]
              [--language CODE] [--save-anyway]
              [--mapping FILE] [--continue FILE] [--keep] [--report] [--json] [--fail-on-detect]
        scrub restore [FILE|-] (--mapping FILE | --last) [--out FILE] [--json]
-       scrub hook install|uninstall claude-code|gemini [--project|--user]
+       scrub doctor
+       scrub run openai|anthropic|gemini -- PROGRAM [ARGS...]
+       scrub run claude
+       scrub run codex [--model MODEL]
+       scrub proxy openai|anthropic|gemini [--port 8787]
+       scrub hook install|uninstall|check claude-code|gemini [--project|--user]
        scrub hook run claude-code|gemini
 Text defaults to stdin/stdout. DOCX requires --out. Mapping storage is opt-in.
-Exit codes: 0 success, 1 usage, 2 input/storage error, 3 detected (--fail-on-detect).`;
+Exit codes: 0 success, 1 usage, 2 input/storage error, 3 local review required or detected (--fail-on-detect).
+Run preserves a nonzero client status. Otherwise 4 means no completed requests or at least one blocked or failed request.`;
 class Failure extends Error {
   constructor(message, code = 2) {
     super(message);
@@ -32,6 +47,17 @@ async function jsonFile(path, label) {
 }
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === "run" || args[0] === "doctor") {
+    const command = args.shift();
+    process.exitCode = await (command === "run"
+      ? runMain(args)
+      : doctorMain(args));
+    return;
+  }
+  if (args[0] === "proxy") {
+    process.exitCode = await proxyMain(args.slice(1));
+    return;
+  }
   if (args[0] === "hook") {
     process.exitCode = await hookMain(args.slice(1));
     return;
@@ -41,7 +67,7 @@ async function main() {
     return;
   }
   if (args.includes("--version")) {
-    console.log("1.1.0");
+    console.log("1.2.0");
     return;
   }
   const restoring = args[0] === "restore";
@@ -95,6 +121,7 @@ async function main() {
     throw new Failure("--last requires restore.", 1);
   if (restoring && opts["--last"] && opts["--mapping"])
     throw new Failure("Choose --last or --mapping.", 1);
+  const csv = /\.csv$/i.test(input || "");
   const docx = /\.docx$/i.test(input || "");
   if (docx && (!opts["--out"] || opts["--json"]))
     throw new Failure("DOCX requires --out and does not support --json.", 1);
@@ -129,7 +156,7 @@ async function main() {
   let text;
   if (!docx)
     try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     } catch {
       throw new Failure("Input is not valid UTF-8 text.");
     }
@@ -144,9 +171,22 @@ async function main() {
       validateMapping(mapping);
       result = docx
         ? restoreDocx(bytes, mapping)
-        : restoreDetailed(text, mapping);
+        : csv ? restoreCSV(text, mapping) : restoreDetailed(text, mapping);
     } catch {
       throw new Failure("Cannot restore: invalid mapping or document.");
+    }
+    if (result.unknown.length)
+      throw new Failure(
+        "Unmatched labels. Check the conversation code and brackets. No output was written.",
+        3,
+      );
+    if (!mapping.scope && Object.keys(mapping.placeholders).length) {
+      if (opts["--last"])
+        throw new Failure(
+          "The last mapping has no conversation code. Choose the matching file with --mapping or review it in the desktop app.",
+          3,
+        );
+      process.stderr.write("Older mapping without a conversation code. Verify the recipients before use.\n");
     }
   } else {
     const policy = opts["--policy"]
@@ -154,6 +194,15 @@ async function main() {
       : {};
     if (!policy || typeof policy !== "object" || Array.isArray(policy))
       throw new Failure("Policy must be a JSON object.");
+    if (!opts["--policy"] && !opts["--dictionary"]) {
+      try {
+        policy.dictionary = await sharedDictionary();
+      } catch {
+        throw new Failure(
+          "Cannot read the shared dictionary. Check Scrub settings.",
+        );
+      }
+    }
     if (opts["--dictionary"])
       try {
         policy.dictionary = importDictionary(
@@ -167,16 +216,30 @@ async function main() {
         opts["--continue"],
         "continuation mapping",
       );
-    else if (opts["--keep"]) policy.mapping = await lastMapping();
+    else if (opts["--keep"]) {
+      const last = await lastMapping();
+      if (last?.scope) policy.mapping = last;
+    }
+    if (opts["--mapping"] || opts["--keep"]) policy.scoped = true;
+    policy.detached = !!opts["--continue"];
+    policy.csv = csv;
     try {
       result = await scrub(
         docx ? { kind: "docx", bytes } : { kind: "text", text },
         policy,
       );
+      if (csv) finalizeCSV(result);
     } catch {
       throw new Failure("Cannot scrub: invalid policy, mapping or document.");
     }
-    const warnings = docxWarnings(result.report?.skipped);
+    if (result.report?.review?.length)
+      throw new Failure(
+        "Unresolved sensitive text requires local review. No output was written.",
+        3,
+      );
+    if (result.report.csvFormulaCount && !opts["--save-anyway"])
+      throw new Failure("CSV contains possible spreadsheet formulas. Review the cells before using --save-anyway. No output was written.", 3);
+    const warnings = docx ? docxWarnings(result.report?.skipped) : [];
     if (warnings.length) {
       const requested =
         opts["--language"] || process.env.LC_ALL || process.env.LANG || "en";
@@ -198,12 +261,18 @@ async function main() {
       if (!opts["--save-anyway"])
         throw new Failure(translate("saveAnyway") + ": --save-anyway", 1);
     }
+    if (opts["--keep"]) {
+      try {
+        await saveMapping(result.mapping);
+      } catch {
+        throw new Failure("Cannot save this conversation. Check the current mapping and retry.");
+      }
+    }
     if (opts["--mapping"])
       await atomicPrivate(
         opts["--mapping"],
         JSON.stringify(result.mapping, null, 2) + "\n",
       );
-    if (opts["--keep"]) await saveMapping(result.mapping);
   }
   const output = opts["--json"]
     ? JSON.stringify({
@@ -218,10 +287,6 @@ async function main() {
     process.stderr.write(
       JSON.stringify(result.report.categories || result.report.counts || {}) +
         "\n",
-    );
-  if (restoring && result.unknown.length)
-    process.stderr.write(
-      `${result.unknown.length} unknown placeholders remain.\n`,
     );
   if (
     opts["--fail-on-detect"] &&

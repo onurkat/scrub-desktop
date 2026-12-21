@@ -188,18 +188,26 @@ export function detect(text, options = {}) {
     for (const m of text.matchAll(re))
       if (valid(m[0], m)) add(m.index, m.index + m[0].length, category, rank);
   };
-  // Tokenize once (no quadratic backtracking on aaaa…@), then take the longest valid email prefix of the
-  // token so trailing punctuation such as "!", "?", ")" or "'s" never hides an address.
-  if (policy.email)
-    for (const m of text.matchAll(
-      /[A-Za-z0-9.!#$%&'*+/=?^_`{|}~@-]+(?:\.[A-Za-z0-9@-]+)*/g,
-    )) {
-      const token = m[0].slice(0, 320);
-      const e =
-        /[A-Za-z0-9!#$%&'*+/=?^_`{|}~-](?:[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{0,62}[A-Za-z0-9!#$%&*+/=?^_`{|}~-])?@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,63}/.exec(
-          token,
-        );
-      if (e) add(m.index + e.index, m.index + e.index + e[0].length, "EMAIL", 0);
+  // Check each @ separately. A slash or pipe can separate two complete addresses.
+  if (policy.email) {
+    let lastEnd = 0;
+    for (const {index} of text.matchAll(/@/g)) {
+      const domain = /^(?:[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+(?:xn--[a-z0-9-]{2,59}|\p{L}{2,63})/iu.exec(text.slice(index + 1, index + 256));
+      if (!domain) continue;
+      const left = text.slice(Math.max(lastEnd, index - 128), index);
+      const quoted = /"(?:[^"\\\r\n]|\\.)+"$/.exec(left)?.[0];
+      let local = quoted || /[\p{L}\p{M}\p{N}.!#$%&'*+\/|=?^_`{}~-]+$/u.exec(left)?.[0].replace(/^['.\/|]+/, "");
+      if (local && !quoted) {
+        // Preserve log field names and paired Markdown emphasis outside the address.
+        local = local.replace(/^(?:e-?mail|mail|contact|from|to|cc|bcc|recipient|user|login|username)=/i, "");
+        const wrapper = /^(\*{1,3}|_{1,3}|~~)/.exec(local)?.[0];
+        if (wrapper && text.startsWith(wrapper, index + domain[0].length + 1)) local = local.slice(wrapper.length);
+      }
+      if (local && !/[.']$/.test(local)) {
+        lastEnd = index + 1 + domain[0].length;
+        add(index - local.length, lastEnd, "EMAIL", 0);
+      }
+    }
     }
   if (policy.iban) {
     const re = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}/gi;
@@ -268,6 +276,18 @@ export function detect(text, options = {}) {
     }
   }
   if (policy.secret) {
+    // Explicit password fields can contain short values or quoted passphrases.
+    for (const m of text.matchAll(
+      /(?<![\p{L}\p{N}_])(?:[şs][iİı]fre(?:m|s[iİı])?|parola(?:m|s[iİı])?|(?:[a-z0-9]+[_.-])*(?:password|passphrase|passwd|pwd))["']?[ \t]*[:=][ \t]*(?:"((?:[^"\\\r\n]|\\.|\\(?=[\r\n]|$))+)|'((?:[^'\\\r\n]|\\.|\\(?=[\r\n]|$))+)|([^"'\s][^\r\n]*?)(?=[\r\n]|$|[,;|&](?:\s|[\p{L}\p{N}_-]{1,48}[:=])|[ \t][\p{L}\p{N}_.-]{1,48}[:=]))/giu,
+    )) {
+      const value = m[1] ?? m[2] ?? m[3];
+      const end = m.index + m[0].length;
+      add(end - value.length, end, "SECRET", 5);
+    }
+    for (const m of text.matchAll(/\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:bearer|basic)[ \t]+([a-z0-9._~+\/=-]+)/gi)) {
+      const end = m.index + m[0].length;
+      add(end - m[1].length, end, "SECRET", 5);
+    }
     scan(
       /\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,256}|sk-[A-Za-z0-9_-]{10,256}|AKIA[A-Z0-9]{16}|ghp_[A-Za-z0-9]{20,256}|xoxb-[A-Za-z0-9-]{10,256}|AIza[A-Za-z0-9_-]{30,256})\b/g,
       "SECRET",
@@ -296,7 +316,7 @@ export function detect(text, options = {}) {
         review.push({
           text: head[0],
           offset: at,
-          reason: "Unclosed private key block — inspect manually",
+          reason: "Unclosed private key block. Inspect manually.",
         });
         at += head[0].length;
       } else {
@@ -351,10 +371,19 @@ export function detect(text, options = {}) {
       }
     }
   if (policy.address) {
-    for (const m of text.matchAll(/^\s*Address:[ \t]*(.+)$/gim)) {
-      const value = m[1].replace(/\r$/, "");
-      const start = m.index + m[0].indexOf(m[1]);
-      add(start, start + value.length, "ADDRESS", 7);
+    // A contact line may contain several fields. Keep commas inside a street address.
+    for (const m of text.matchAll(/(?:^|[|;,{])[ \t]*["']?(?:Address|(?:(?:tesl[iİı]mat|fatura|ev|[iİı]ş|posta)[ \t]+)?adres(?:[iİı]m?)?)["']?[ \t]*[:=][ \t]*(?:"((?:[^"\\\r\n]|\\.)+)"|'((?:[^'\\\r\n]|\\.)+)'|([^\r\n]+?)(?=$|[|;,][ \t]{0,32}(?:cep|telefon|tel|gsm|phone|e-?mail|e-?posta|[şs][iİı]fre|parola|password)\b[ \t\p{L}]{0,24}[:=]))/gimu)) {
+      const value = m[1] ?? m[2] ?? m[3];
+      const end = m.index + m[0].length - (m[3] ? 0 : 1);
+      const start = end - value.length;
+      add(start, start + value.trimEnd().length, "ADDRESS", 7);
+      if (m[3]) {
+        const continuation = /^\r?\n([ \t]*[^\r\n|;:]{1,100}?\b(?:Mah(?:allesi)?|Cad(?:desi)?|Sk|Sok(?:ak)?|Apt)\.?[ \t]+[^\r\n|;]{1,100})/iu.exec(text.slice(end,end+215));
+        if (continuation) {
+          const next = end + continuation[0].length - continuation[1].length;
+          add(next, next + continuation[1].trimEnd().length, "ADDRESS", 7);
+        }
+      }
     }
     scan(
       /\b\d{1,6}[ \t]+(?:\p{Lu}[\p{L}.'’-]*[ \t]+){1,5}(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Cad\.|Sok\.|Str\.|Straße|Platz)(?!\p{L})(?:,[ \t]*\p{Lu}[\p{L}.'’-]{0,30}(?:[ ]\p{L}[\p{L}.'’-]{0,30}(?![\p{L}\d.'’-]*@|\d)){0,4}(?: ?(?:[A-Z]{1,2}\d{1,2}[A-Z]? ?\d[A-Z]{2}|\d{2,5}(?:[ -]?[A-Z0-9]{2,4})?))?)?/gu,
@@ -364,7 +393,7 @@ export function detect(text, options = {}) {
   }
   if (policy.money)
     scan(
-      /(?:[$€£₺][ \t]*\d{1,15}(?:[.,]\d{1,3})*|\b(?:USD|EUR|GBP|TRY)[ \t]+\d{1,15}(?:[.,]\d{1,3})*)/g,
+      /(?:[$€£₺][ \t]*\d{1,15}(?:[.,]\d{1,3})*|\b(?:USD|EUR|GBP|TRY)[ \t]+\d{1,15}(?:[.,]\d{1,3})*|\b\d{1,15}(?:[.,]\d{1,3})*[ \t]*(?:TL\b|TRY\b|₺))/g,
       "MONEY",
       8,
     );
@@ -427,14 +456,14 @@ export function detect(text, options = {}) {
       while (digitsOf(groups) > 15 && groups.length > 1) groups.pop();
       value = m[0].slice(0, groups.join(" ").length);
       const n = value.replace(/\D/g, "");
-      const before = text.slice(Math.max(0, m.index - 18), m.index);
+      const before = text.slice(Math.max(0, m.index - 48), m.index);
       const digitGroups = value.replace(/^\+/, "").split(/[^\d]+/).filter(Boolean);
       if (
         n.length < 7 ||
         n.length > 15 ||
         !(
           /^[+0(]/.test(value) ||
-          /\b(?:tel|phone|mobile|gsm|fax)\s*[:.]?\s*$/i.test(before)
+          /(?<![\p{L}\p{N}_])(?:tel|phone|mobile|gsm|fax|cep|telefon(?:um?)?)(?:[ \t]+(?:no\.?|numaras[ıiİ]))?["']?[ \t]*[:.=]?[ \t]*["']?$/iu.test(before)
         )
       )
         {

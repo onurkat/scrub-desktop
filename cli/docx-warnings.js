@@ -30,7 +30,7 @@ export function docxWarnings(skipped = []) {
       const values = message
         .slice(message.indexOf("): ") + 3)
         .split(", ")
-        .filter((v) => v && !/^\[EMAIL_\d+\]$/.test(v));
+        .filter((v) => v && !/^\[EMAIL_\d+(?:_[A-Z0-9]{6})?\]$/.test(v));
       if (values.length) notices.push(["docxMailKept", values.length]);
     } else if (message.startsWith("reviewer names kept")) {
       notices.push([

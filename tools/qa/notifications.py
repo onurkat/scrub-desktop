@@ -37,12 +37,12 @@ def run():
     if subprocess.run(['xdotool','search','--onlyvisible','--name','^Scrub$'],capture_output=True).returncode==0:break
     time.sleep(.2)
    time.sleep(1)
-   clip('notification@example.com');action('--scrub-clipboard','Scrubbed')
-   clip('[EMAIL_1]');action('--restore-clipboard','Restored')
-   clip('');action('--scrub-clipboard','Nothing to scrub')
-   clip('ordinary words');action('--scrub-clipboard','No sensitive details')
+   clip('notification@example.com');action('--scrub-clipboard','Copied to clipboard.')
+   action('--restore-clipboard','1 restored · 0 unmatched')
+   clip('');action('--scrub-clipboard','Copy some text first')
+   clip('ordinary words');action('--scrub-clipboard','Check the text')
    subprocess.run(['xclip','-selection','clipboard','-t','image/png','-i','src-tauri/icons/32x32.png'],check=True)
-   action('--scrub-clipboard','Nothing to scrub')
+   action('--scrub-clipboard','Copy some text first')
    assert all('notification@example.com' not in message for message in messages)
   except Exception as error:failures.append(error)
   finally:

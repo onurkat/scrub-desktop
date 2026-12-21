@@ -1,10 +1,13 @@
 import { docxWarnings } from "../vendor/docx-warnings.js";
-import { defaults as detectorDefaults } from "../engine/detect.js";
+import { categories, defaults as detectorDefaults } from "../engine/detect.js";
 import { scrubText, scrub } from "../engine/scrub.js";
 import { restoreDocx } from "../engine/docx.js";
+import { finalizeCSV, restoreCSV } from "../engine/csv.js";
 import { placeholderPattern, validateMapping } from "../engine/restore.js";
 import {
+  fold,
   normalizeDictionary,
+  planDictionary,
   importDictionary,
   exportDictionary,
 } from "../engine/dictionary.js";
@@ -33,7 +36,11 @@ const el = (tag, text, cls) => {
 let settings,
   store,
   review = null,
+  savingReview = false,
   clipboardMode = false,
+  restored = null,
+  incoming = null,
+  documentRevision = 0,
   documentFile = null,
   documentResult = null,
   documentMapping = null,
@@ -70,10 +77,17 @@ function status(key, ...args) {
   $("status").textContent = t(key, ...args);
 }
 function failure(error) {
-  const key = String(error);
+  const key = error instanceof Error ? error.message : String(error);
+  if (key === "clipboardRollbackError") {
+    $("status").textContent = t("copyFailed") + " " + t("storageError");
+    return;
+  }
+  if (key === "clipboardError") return status("copyFailed");
+  if (key === "storeBusy") return status("storageError");
   status(
     [
       "shortcutConflict",
+      "mappingConflict",
       "storageError",
       "fileError",
       "clipboardEmpty",
@@ -92,6 +106,12 @@ function on(id, event, fn) {
   });
 }
 function tab(name) {
+  $("status").textContent = "";
+  if (name !== "restore" && restored) {
+    if (restored.clipboard) $("answer").value = "";
+    clearRestore();
+  }
+  if (name === "api") renderClient();
   for (const button of document.querySelectorAll("[role=tab]")) {
     const selected = button.id === "tab-" + name;
     button.setAttribute("aria-selected", String(selected));
@@ -100,20 +120,30 @@ function tab(name) {
   }
 }
 async function persist(next) {
-  await invoke("set_mappings", { value: next });
-  store = next;
+  store = validateStore(await invoke("set_mappings", { value: next }));
+  clearRestore();
   await renderRecent();
 }
 async function save(value) {
   settings = await invoke("save_settings", { value });
-  status("settingsSaved");
+  if (value.scrubShortcut) renderSettings();
+  if (value.dictionary || value.detectors) {
+    clearReview();
+    clearDocument();
+  }
+  if (value.dictionary) status("dictionaryUpdated", settings.dictionary.length);
+  else status("settingsSaved");
   await renderRecent();
 }
 function policy() {
   return {
+    scoped: true,
+    scope: review?.scope,
+    csv: !!review?.csv,
+    docx: !!review?.docx,
     dictionary: settings.dictionary,
     detectors: settings.detectors,
-    mapping: review?.base ?? currentMapping(store),
+    mapping: review?.base,
     keep: review?.keep || [],
     manual: review?.manual || [],
   };
@@ -124,14 +154,50 @@ async function notify(key, ...args) {
   status(key, ...args);
   await invoke("notify", { message: t(key, ...args) });
 }
-function clearReview() {
-  document.body.classList.remove("clipboard-review");
+function clearRestore() {
+  restored = null;
+  $("unknown").textContent = $("restored").textContent = "";
+  $("unknown").classList.remove("unmatched");
+  $("verify-reply").checked = false;
+  $("copy-restored").disabled = true;
+  $("restored").hidden = $("restore-check").hidden = $("copy-restored").hidden = true;
+}
+function clearDocument() {
+  documentRevision++;
+  documentResult = null;
+  $("document-warnings").replaceChildren();
+  $("document-warnings").hidden = true;
+  $("document-preview").textContent = "";
+  $("document-preview").hidden = $("document-save").hidden = $("mapping-save").hidden = true;
+}
+function clearReview(clearInput = false) {
+  if (review?.file) clearDocument();
   review = null;
   $("review").hidden = true;
-  $("input").value = "";
+  $("copy").disabled = true;
+  $("review-count").textContent = $("review-warning").textContent = "";
+  $("review-warning").hidden = true;
+  if (clearInput) $("input").value = "";
+  syncComposer();
   $("output").textContent = "";
   $("highlights").replaceChildren();
   $("matches").replaceChildren();
+  $("status").textContent = "";
+}
+function syncComposer() {
+  $("sample").hidden = !!$("input").value;
+  $("run").disabled = !$("input").value.trim();
+}
+function leaveCompact() {
+  clipboardMode = false;
+  document.body.classList.remove("clipboard-review");
+}
+function showMapping() {
+  const row = store.recent.find((r) => r.id === store.current);
+  $("mapping-details").hidden = !row;
+  $("mapping-details").open = false;
+  $("conversation-name").value = row?.name || "";
+  $("mapping-preview").textContent = "";
 }
 async function renderRecent() {
   $("recent").replaceChildren(new Option(t("recentChoose"), ""));
@@ -140,12 +206,18 @@ async function renderRecent() {
     label:
       new Intl.DateTimeFormat(document.documentElement.lang, {
         dateStyle: "short",
-        timeStyle: "short",
+        timeStyle: "medium",
       }).format(new Date(row.time)) +
       " · " +
       Object.keys(row.mapping.placeholders).length,
   }));
-  for (const row of rows) $("recent").add(new Option(row.label, row.id));
+  // Custom names stay in the local selector, outside notifications and the system tray.
+  rows.forEach((row, i) => {
+    const { name, mapping } = store.recent[i];
+    const label = [name, mapping.scope, row.label].filter(Boolean).join(" · ");
+    $("recent").add(new Option(label, row.id));
+  });
+  showMapping();
   $("recent").value = store.current || "";
   await invoke("menu_labels", {
     labels: {
@@ -178,15 +250,27 @@ function renderOutput(value) {
   output.append(value.slice(offset));
   $("output").replaceChildren(output);
 }
-function renderReview() {
+function renderReview(changed = false) {
+  // Editing a saved document starts a new scope so its old JSON stays valid.
+  if (changed && review.saved) {
+    review.saved = false;
+    review.scope = undefined;
+  }
+  review.result = scrubText(review.original, policy());
+  review.scope = review.result.mapping.scope;
   review.candidates = scrubText(review.original, {
     ...policy(),
     keep: [],
   }).matches;
-  review.result = scrubText(review.original, policy());
   renderOutput(review.result.output);
   const applied = new Map(review.result.matches.map((m) => [m.start, m.placeholder]));
   $("review").hidden = false;
+  $("copy").disabled = false;
+  $("copy").textContent = t(review.file ? "saveDocument" : "copyScrubbed");
+  if (review.file) {
+    $("mapping-save").hidden = !review.saved;
+    if (documentResult) showDocumentWarnings(documentResult);
+  }
   $("matches").replaceChildren();
   $("highlights").replaceChildren();
   const groups = new Map();
@@ -202,7 +286,7 @@ function renderReview() {
     );
     if (keep)
       review.keep.push(...matches.map(({ start, end }) => ({ start, end })));
-    renderReview();
+    renderReview(true);
   };
   for (const [category, matches] of groups) {
     const group = el("section", undefined, "match-group");
@@ -230,9 +314,13 @@ function renderReview() {
       const m = occurrences[0];
       const row = el("div", undefined, "match");
       row.id = "match-" + m.start;
-      const text = el("span", m.value);
+      const text = el("span");
+      const original = el("bdi", m.value);
+      if (["PHONE", "IBAN", "CARD", "EMAIL", "URL", "ID"].includes(category)) original.dir = "ltr";
+      text.append(original);
       const replacement = applied.get(m.start);
       if (replacement) text.append(" → ", el("mark", replacement));
+      else if (kept(m)) text.append(el("br"), el("strong", t("visibleInCopy"), "exposed"));
       const button = el(
         "button",
         t(occurrences.every(kept) ? "replaceItem" : "keepOriginal"),
@@ -260,6 +348,7 @@ function renderReview() {
       review.original.slice(m.start, m.end),
       kept(m) ? "kept" : "highlight",
     );
+    if (m.category === "PHONE") button.dir = "ltr";
     button.addEventListener("click", () => {
       const first = review.candidates.find(
         (x) =>
@@ -287,105 +376,183 @@ function renderReview() {
     )
       continue;
     const row = el("div", undefined, "match");
-    row.append(el("span", t("reviewSuggestion", suggestion.text)));
+    const unclosedKey = suggestion.text.startsWith("-----BEGIN ");
+    const label = unclosedKey ? t("detectSecret") + " · " + suggestion.text + "…" : suggestion.text;
+    row.append(el("span", t("reviewSuggestion", label)));
     const accept = el("button", t("replaceItem"));
     accept.addEventListener("click", () => {
       review.manual = [
         ...(review.manual || []),
         {
           start: suggestion.offset,
-          end: suggestion.offset + suggestion.text.length,
-          category: "PERSON",
+          end: unclosedKey ? review.original.length : suggestion.offset + suggestion.text.length,
+          category: unclosedKey ? "SECRET" : "PERSON",
         },
       ];
-      renderReview();
+      renderReview(true);
     });
     row.append(accept);
     $("matches").append(row);
   }
-  $("review-count").textContent = t("replacementsCount", count(review.result));
+  const total = count(review.result) + (review.file ? documentResult?.report?.mailto || 0 : 0);
+  $("review-count").textContent = t("replacementsCount", total);
+  const warnings = [];
+  if (review.conflict) warnings.push(t("mappingConflict"));
+  const disabled = Object.keys(detectorKeys).filter(
+    (key) => detectorDefaults[key] && settings.detectors[key] === false,
+  );
+  if (disabled.length) {
+    warnings.push(t("disabledChecks") + " · " + disabled.map((key) => t(detectorKeys[key])).join(", "));
+  }
+  if (review.keep.length) warnings.push(t("visibleInCopy") + " · " + review.keep.length);
+  if (review.result.report.csvFormulaCount) warnings.push(t("csvFormulaWarning", review.result.report.csvFormulaCount));
+  if (!total) warnings.push(t("unchanged"));
+  if (review.result.report.review.length || review.result.mapping.keptPlaceholders) {
+    warnings.push(t("scrubIntro"));
+  }
+  review.warning = warnings.join(" ");
+  $("review-warning").textContent = review.warning;
+  $("review-warning").hidden = !review.warning;
   if (clipboardMode) $("status").textContent = "";
-  else status("replacementsCount", count(review.result));
+  else status("replacementsCount", total);
 }
-function runText(text) {
-  $("scrub").append($("review"));
-  $("copy").textContent = t("copyScrubbed");
+function runText(text, file = null, scope) {
+  if (!file) clearReview();
+  if (!text.trim() && !file) {
+    status("originalPlaceholder");
+    $("input").focus();
+    return;
+  }
+  $(file ? "documents" : "scrub").append($("review"));
   review = {
     original: text,
-    base: currentMapping(store),
+    file,
+    scope,
+    // A document export must not inherit private values from earlier conversations.
+    base: file ? undefined : currentMapping(store),
+    docx: !!file && /\.docx$/i.test(file.name),
+    csv: !!file && /\.csv$/i.test(file.name),
+    saved: false,
     keep: [],
     result: null,
     candidates: [],
   };
-  review.candidates = scrubText(text, policy()).matches;
   renderReview();
 }
 function showDocumentWarnings(result) {
   const notices = docxWarnings(result.report?.skipped);
-  $("document-warnings").replaceChildren(
-    ...notices.map(([key, ...args]) => el("li", t(key, ...args))),
-  );
-  $("document-warnings").hidden = !notices.length;
-  return notices;
+  const lines = notices.map(([key, ...args]) => t(key, ...args));
+  const details = result.report?.unchecked;
+  if (details) {
+    const total = Object.values(details).reduce((n, v) => n + v, 0);
+    if (total) lines.unshift(t("unchecked", total, details.links, details.properties, details.customXml));
+  }
+  if (result.unknown?.length) lines.push(t("unknownKept", result.unknown.join(", ")));
+  $("document-warnings").replaceChildren(...lines.map((line) => el("li", line)));
+  $("document-warnings").hidden = !lines.length;
+  return lines;
 }
-async function approveDocument(result) {
-  if (!showDocumentWarnings(result).length) return true;
-  const dialog = $("document-confirm");
+async function confirmAction(dialog, cancel) {
   dialog.returnValue = "";
   const answer = new Promise((resolve) =>
-    dialog.addEventListener(
-      "close",
-      () => resolve(dialog.returnValue === "save"),
-      { once: true },
-    ),
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "save"), { once: true }),
   );
   dialog.showModal();
-  $("document-cancel").focus();
+  cancel.focus();
   return answer;
 }
+async function approveWarning(text, label) {
+  $("warning-text").textContent = text;
+  $("warning-yes").textContent = t(label);
+  return confirmAction($("warning-confirm"), $("warning-no"));
+}
+async function approveDocument(result, warning = "") {
+  const lines = showDocumentWarnings(result);
+  if (!lines.length && !warning) return true;
+  $("document-confirm-text").textContent = t("reviewDocument");
+  $("confirm-notices").replaceChildren(
+    ...[...lines, warning].filter(Boolean).map((line) => el("li", line)),
+  );
+  return confirmAction($("document-confirm"), $("document-cancel"));
+}
 async function copyReview() {
-  if (!review) throw new Error("genericError");
+  if (savingReview || !review) return;
+  savingReview = true;
+  const draft = review;
+  try {
+    await saveReview();
+  } catch (error) {
+    if ((error?.message ?? error) !== "mappingConflict" || review !== draft) throw error;
+    // Keep the original draft, never the conflicting labels or confirmation.
+    const boot = await invoke("bootstrap");
+    if (review !== draft) return;
+    store = { ...validateStore(boot.mappings), current: null };
+    clearRestore();
+    review.base = review.scope = undefined;
+    review.saved = false;
+    review.conflict = true;
+    renderReview();
+    await renderRecent();
+    $("review-warning").focus();
+  } finally {
+    savingReview = false;
+  }
+}
+async function saveReview() {
+  if (!review || $("copy").disabled) return;
+  const snapshot = review.result;
+  const current = () => review?.result === snapshot && (review.file ? review.file === documentFile : $("input").value === review.original);
+  if (!current()) {
+    clearReview();
+    return;
+  }
   if (review.file) {
     const file = review.file;
-    const result = await scrub(
-      /\.docx$/i.test(file.name)
-        ? { kind: "docx", bytes: file.bytes }
-        : { kind: "text", text: review.original },
-      policy(),
-    );
-    if (!(await approveDocument(result))) return;
+    const result = review.docx
+      ? await scrub({ kind: "docx", bytes: file.bytes }, policy())
+      : snapshot;
+    if (!current()) return;
+    if (review.csv) finalizeCSV(result);
+    if (!current() || !(await approveDocument(result, review.warning)) || !current()) return;
     if (
       await fileSave(
         file.name.replace(/(\.[^.]+)$/, "-scrubbed$1"),
         result.output,
-      )
+        commitMapping({ ...store, current: review.saved ? store.current : null }, result.mapping, crypto.randomUUID(), new Date().toISOString()),
+      ) && current()
     ) {
-      await persist(
-        commitMapping(
-          store,
-          result.mapping,
-          crypto.randomUUID(),
-          new Date().toISOString(),
-        ),
-      );
+      const boot = await invoke("bootstrap");
+      if (!current()) return;
+      store = validateStore(boot.mappings);
+      clearRestore();
+      await renderRecent();
+      if (!current()) return;
       documentResult = result;
+      review.saved = true;
       $("mapping-save").hidden = false;
+      status("documentSaved");
     }
     return;
   }
-  const result = review.result;
-  await persist(
-    commitMapping(
-      store,
-      result.mapping,
-      crypto.randomUUID(),
-      new Date().toISOString(),
-    ),
-  );
-  await invoke("write_clipboard", { text: result.output });
+  if (review.warning && !(await approveWarning(review.warning, "copyScrubbed"))) return;
+  if (!current()) return;
+  const result = snapshot;
+  const mappings = commitMapping(store, result.mapping, crypto.randomUUID(), new Date().toISOString());
+  try {
+    store = validateStore(await invoke("write_clipboard", { text: result.output, mappings }));
+  } catch (error) {
+    if ((error?.message ?? error) !== "clipboardError") throw error;
+    $("status").textContent = t("copyFailed") + " " + t("mappingsUnchanged");
+    return;
+  }
+  if (current()) review.base = currentMapping(store);
+  clearRestore();
+  await renderRecent();
+  if (!current()) return;
   const n = count(result);
   if (clipboardMode) {
-    clearReview();
+    clearReview(true);
+    leaveCompact();
     await invoke("hide_window");
     const categories = Object.entries(result.report.counts)
       .map(([key, value]) => t(categoryKeys[key]) + ": " + value)
@@ -396,64 +563,58 @@ async function copyReview() {
     });
   } else status("copiedScrubbed");
 }
-async function clipboardScrub() {
-  clearReview();
+async function clipboardScrub(shortcut = false) {
+  // Wayland needs a focused window. Read before discarding any unsaved work.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const text = await invoke("read_clipboard").catch(() => "");
+  if (!text.trim()) {
+    if (shortcut) {
+      await notify("clipboardEmpty");
+      await invoke("hide_window");
+    } else status("clipboardEmpty");
+    return;
+  }
   const boot = await invoke("bootstrap");
+  clearReview(true);
+  clearRestore();
   settings = boot.settings;
   store = validateStore(boot.mappings);
+  await renderRecent();
   clipboardMode = true;
   document.body.classList.add("clipboard-review");
   tab("scrub");
-  await new Promise((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(resolve)),
-  );
-  let text;
-  try {
-    text = await invoke("read_clipboard");
-  } catch {
-    await notify("clipboardEmpty");
-    await invoke("hide_window");
-    return;
-  }
-  if (!text.trim()) {
-    await notify("clipboardEmpty");
-    await invoke("hide_window");
-    return;
-  }
   $("input").value = text;
-  runText(text);
-  if (!count(review.result) && !review.result.report.review.length) {
-    clearReview();
-    await notify("noSensitive");
-    await invoke("hide_window");
-    return;
+  runText($("input").value);
+  if (settings.skipReview && !review.warning) await copyReview();
+  else if (settings.skipReview && review.warning) {
+    $("output").focus({ preventScroll: true });
+    await invoke("notify", { message: t("scrubIntro") });
   }
-  if (settings.skipReview) await copyReview();
-  else $("copy").focus();
+  else if (review.warning) $("output").focus({ preventScroll: true });
+  else $("copy").focus({ preventScroll: true });
 }
 async function restoreText(text, clipboard = false) {
-  const result = bestRestore(text, store);
+  clearRestore();
   $("answer").value = text;
+  const result = bestRestore($("answer").value, store);
+  $("status").textContent = "";
+  if (!result.hasTokens) {
+    if (clipboard) await notify("noPlaceholders");
+    else status("noPlaceholders");
+    return;
+  }
+  $("unknown").textContent = t("restoreCount", result.count, result.unknown.length);
+  if (result.unknown.length) {
+    $("unknown").classList.add("unmatched");
+    $("unknown").textContent += " · " + result.unknown.join(", ") + ". " + t("restoreHelp");
+    $("unknown").focus();
+    return;
+  }
+  restored = { ...result, source: $("answer").value, clipboard };
   $("restored").textContent = result.output;
-  $("restored").hidden = false;
-  $("copy-restored").hidden = false;
-  $("unknown").textContent = result.unknown.length
-    ? t("unknownKept", result.unknown.join(", "))
-    : t("allRestored");
-  if (clipboard) {
-    if (!result.hasTokens) {
-      await notify("noPlaceholders");
-      return;
-    }
-    await invoke("write_clipboard", { text: result.output });
-    if (result.unknown.length) tab("restore");
-    else {
-      $("answer").value = "";
-      $("restored").textContent = "";
-      await invoke("hide_window");
-    }
-    await notify("restoredNotice", result.count);
-  } else status(result.hasTokens ? "allRestored" : "noPlaceholders");
+  $("restored").hidden = $("restore-check").hidden = $("copy-restored").hidden = false;
+  $("restored").focus();
+  if (clipboard) await invoke("notify", { message: t("restoreCount", result.count, 0) });
 }
 async function selfTest() {
   let previous,
@@ -490,15 +651,21 @@ async function selfTest() {
 }
 async function action(name) {
   if (name === "self-test") return selfTest();
-  if (name === "scrub") return clipboardScrub();
-  clipboardMode = false;
-  document.body.classList.remove("clipboard-review");
+  if (name === "scrub") return clipboardScrub(true);
+  leaveCompact();
   if (name === "restore") {
+    const text = await invoke("read_clipboard").catch(() => "");
+    if (!text.trim()) return status("clipboardEmpty");
+    clearReview();
+    clearRestore();
+    tab("restore");
     const boot = await invoke("bootstrap");
     store = validateStore(boot.mappings);
-    return restoreText(await invoke("read_clipboard"), true);
+    await renderRecent();
+    return restoreText(text, true);
   }
   if (name.startsWith("recent:")) {
+    clearReview();
     await persist({ ...store, current: name.slice(7) });
     tab("restore");
     status("mappingSelected");
@@ -538,6 +705,9 @@ function resetForm() {
 }
 function renderDictionary() {
   if (editIndex >= 0) resetForm();
+  const empty = !settings.dictionary.length;
+  $("dictionary-search").hidden = $("search-label").hidden = $("export-csv").hidden = empty;
+  if (empty) $("dictionary-search").value = "";
   const query = $("dictionary-search").value.toLocaleLowerCase();
   $("dictionary-list").replaceChildren();
   if (!settings.dictionary.length)
@@ -551,7 +721,10 @@ function renderDictionary() {
     )
       continue;
     const row = el("article", undefined, "entry");
-    row.append(el("strong", entry.term), el("p", entry.aliases.join(" · ")));
+    row.append(
+      el("strong", entry.term),
+      el("p", [t(categoryKeys[entry.category]), ...entry.aliases].join(" · ")),
+    );
     const edit = el("button", t("edit"));
     edit.addEventListener("click", () => {
       editIndex = index;
@@ -579,72 +752,82 @@ function renderDictionary() {
     $("dictionary-list").append(row);
   }
 }
-async function fileSave(name, bytes) {
+async function fileSave(name, bytes, mappings = null) {
   return invoke("save_file", {
     name,
+    mappings,
     bytes: Array.from(
       typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes,
     ),
   });
 }
 function selectFile(file) {
-  if (!/\.(docx|txt|csv|md)$/i.test(file.name)) throw new Error("fileError");
+  if (review?.file) clearReview();
+  clearDocument();
+  documentFile = null;
+  $("document-scrub").disabled = $("document-restore").disabled = true;
+  $("drop-zone").classList.remove("selected");
+  $("document-name").textContent = "";
+  $("document-hint").hidden = false;
+  if (!/\.(docx|txt|csv|md)$/i.test(file.name) || file.bytes.length > 100 * 1024 * 1024)
+    throw new Error("fileError");
   documentFile = { name: file.name, bytes: new Uint8Array(file.bytes) };
-  documentResult = null;
-  $("document-warnings").replaceChildren();
-  $("document-warnings").hidden = true;
+  $("drop-zone").classList.add("selected");
+  $("document-hint").hidden = true;
   $("document-name").textContent = file.name;
   $("document-scrub").disabled = false;
   $("document-restore").disabled = !documentMapping;
-  $("document-save").hidden = true;
-  $("mapping-save").hidden = true;
-  $("document-preview").hidden = true;
+  $("status").textContent = "";
 }
 async function runDocument(restore = false) {
   if (!documentFile) return;
-  const docx = /\.docx$/i.test(documentFile.name);
-  if (restore) {
-    if (!documentMapping) throw new Error("fileError");
-    documentResult = docx
-      ? await restoreDocx(documentFile.bytes, documentMapping)
-      : bestRestore(
-          new TextDecoder().decode(documentFile.bytes),
-          commitMapping(
-            emptyStore(),
-            documentMapping,
-            "import",
-            new Date().toISOString(),
-          ),
-        );
-  } else
-    documentResult = await scrub(
-      docx
-        ? { kind: "docx", bytes: documentFile.bytes }
-        : { kind: "text", text: new TextDecoder().decode(documentFile.bytes) },
-      {
+  clearReview();
+  clearDocument();
+  const revision = documentRevision;
+  const file = documentFile;
+  const docx = /\.docx$/i.test(file.name);
+  const csv = /\.csv$/i.test(file.name);
+  const input = docx
+    ? { kind: "docx", bytes: file.bytes }
+    : { kind: "text", text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file.bytes) };
+  if (restore && !documentMapping) throw new Error("fileError");
+  const result = !restore
+    ? await scrub(input, {
+        scoped: true,
         dictionary: settings.dictionary,
         detectors: settings.detectors,
-        mapping: currentMapping(store),
-      },
-    );
-  showDocumentWarnings(documentResult);
+        csv,
+      })
+    : docx
+      ? await restoreDocx(file.bytes, documentMapping)
+      : csv
+        ? restoreCSV(input.text, documentMapping)
+      : bestRestore(
+          input.text,
+          commitMapping(emptyStore(), documentMapping, "import", new Date().toISOString()),
+        );
+  if (revision !== documentRevision) return;
+  documentResult = result;
+  showDocumentWarnings(result);
   if (!restore) {
-    runText(documentResult.inputText);
-    review.file = documentFile;
-    $("documents").append($("review"));
-    $("copy").textContent = t("saveDocument");
-    $("document-save").hidden = true;
-    $("document-preview").hidden = true;
+    runText(result.inputText, file, result.mapping.scope);
     return;
   }
-  $("document-preview").textContent =
-    documentResult.outputText ??
-    (typeof documentResult.output === "string"
-      ? documentResult.output
-      : t("allRestored"));
+  if (result.unknown?.length) {
+    $("document-warnings").focus();
+    return;
+  }
+  $("document-preview").textContent = typeof result.output === "string"
+    ? result.output
+    : t("saveDocument");
   $("document-preview").hidden = false;
   $("document-save").hidden = false;
-  $("mapping-save").hidden = restore;
+}
+function renderShortcuts() {
+  $("scrub-shortcut").dataset.accelerator = settings.scrubShortcut;
+  $("scrub-shortcut").value = formatShortcut(settings.scrubShortcut);
+  $("restore-shortcut").dataset.accelerator = settings.restoreShortcut;
+  $("restore-shortcut").value = formatShortcut(settings.restoreShortcut);
 }
 function renderSettings() {
   for (const [id, key] of [
@@ -653,13 +836,11 @@ function renderSettings() {
     ["autostart", "autostart"],
   ])
     $(id).checked = settings[key];
-  $("scrub-shortcut").dataset.accelerator = settings.scrubShortcut;
-  $("scrub-shortcut").value = formatShortcut(settings.scrubShortcut);
-  $("restore-shortcut").dataset.accelerator = settings.restoreShortcut;
-  $("restore-shortcut").value = formatShortcut(settings.restoreShortcut);
+  renderShortcuts();
   $("name-exceptions").value=(settings.detectors.nameExceptions||[]).join("\n");
   $("name-exceptions").onchange=async()=>{try{await save({detectors:{...settings.detectors,nameExceptions:$("name-exceptions").value.split("\n").map(s=>s.trim()).filter(Boolean)}});}catch(error){failure(error);}};
   $("detectors").replaceChildren();
+  $("welcome-help").textContent = t("welcomeClipboard", settings.scrubShortcut, settings.restoreShortcut);
   for (const [key, label] of Object.entries(detectorKeys)) {
     const wrapper = el("label", undefined, "check");
     const input = el("input");
@@ -678,6 +859,9 @@ function renderSettings() {
     wrapper.append(input, el("span", t(label)));
     $("detectors").append(wrapper);
   }
+  const type = $("category").value;
+  $("category").replaceChildren(...categories.map((key) => new Option(t(categoryKeys[key]), key)));
+  $("category").value = type || "PERSON";
   $("language").replaceChildren(new Option(t("automaticLanguage"), "auto"));
   for (const code of languages)
     $("language").add(
@@ -689,11 +873,87 @@ function renderSettings() {
       ),
     );
   $("language").value = settings.language;
+  $("active-language").textContent = new Intl.DisplayNames(
+    [document.documentElement.lang], { type: "language" },
+  ).of(document.documentElement.lang);
+  renderClient();
+}
+
+// Only copy a fixed command. Do not interpolate form text or launch a shell.
+const clients = new Map([
+  ["openai", ["OPENAI_API_KEY", "OpenAI · /v1/responses · /v1/chat/completions"]],
+  ["anthropic", ["ANTHROPIC_API_KEY", "Anthropic · /v1/messages"]],
+  ["gemini", ["GEMINI_API_KEY", "Gemini Developer API · generateContent"]],
+  ["claude", ["ANTHROPIC_API_KEY", "Claude Code · /v1/messages", "Claude Code"]],
+  ["codex", ["OPENAI_API_KEY", "Codex CLI · /v1/responses", "Codex CLI"]],
+]);
+function clientCommand() {
+  const client = $("api-client").value;
+  if (!clients.has(client)) throw new Error("genericError");
+  return "scrub run " + client + (clients.get(client)[2] ? "" : " -- ");
+}
+function guidePath() {
+  const client = $("api-client").value;
+  if (!clients.has(client)) throw new Error("genericError");
+  const lang = document.documentElement.lang === "tr" ? "tr" : "en";
+  const selection = (clients.get(client)[2] ? "client=" : "provider=") + client;
+  return "/scrub/guides/redact-ai-api-requests.html?lang=" + lang + "&" + selection;
+}
+function renderClient() {
+  const id = $("api-client").value;
+  const [key, route, program] = clients.get(id);
+  $("api-requirements").textContent = t(program ? "apiTextClient" : "apiRun", "\u2066" + key + "\u2069", program);
+  $("run-command").textContent = clientCommand();
+  $("api-route").textContent = route;
+  const guide = $("api-guide");
+  // Only the loopback preview has a same-origin guide. The native URL allowlist is unchanged.
+  if (guide.tagName === "A") {
+    guide.setAttribute("href", guidePath());
+    guide.textContent = t("apiGuide");
+  } else {
+    guide.textContent = t("apiCopyGuide");
+    guide.title = "https://www.onurkat.com" + guidePath();
+  }
+  $("copy-run").textContent = t(program ? "apiCopy" : "apiPrefix");
+  $("copy-doctor").textContent = t("apiCopy");
+  $("api-status").textContent = "";
+}
+on("api-client", "change", renderClient);
+if ($("api-guide").tagName === "BUTTON") {
+  on("api-guide", "click", async () => {
+    const path = guidePath();
+    await invoke("write_clipboard", { text: "https://www.onurkat.com" + path });
+    if ($("api").hidden || path !== guidePath()) return;
+    renderClient();
+    $("api-guide").textContent = t("apiCopied");
+    $("api-status").textContent = t("apiCopied") + " · onurkat.com";
+  });
+}
+for (const id of ["api-settings", "api-intro"]) {
+  on(id, "click", () => {
+    tab("api");
+    $("tab-api").focus();
+  });
+}
+on("language-link", "click", () => {
+  tab("settings");
+  $("language").focus();
+});
+for (const id of ["copy-run", "copy-doctor"]) {
+  on(id, "click", async () => {
+    const text = id === "copy-doctor" ? "scrub doctor" : clientCommand();
+    $("api-status").textContent = "";
+    await invoke("write_clipboard", { text });
+    if ($("api").hidden || (id === "copy-run" && text !== clientCommand())) return;
+    renderClient();
+    $(id).textContent = t("apiCopied");
+    $("api-status").textContent = t("apiCopied") + " · " + text;
+  });
 }
 for (const button of document.querySelectorAll("[role=tab]")) {
   button.addEventListener("click", () => {
     tab(button.id.slice(4));
-    status("statusReady");
+
   });
   button.addEventListener("keydown", (e) => {
     const buttons = [...document.querySelectorAll("[role=tab]")];
@@ -710,34 +970,75 @@ for (const button of document.querySelectorAll("[role=tab]")) {
     next.focus();
   });
 }
+on("input", "input", () => {
+  if (!review?.file) clearReview();
+  else syncComposer();
+});
+on("answer", "input", () => {
+  clearRestore();
+  $("status").textContent = "";
+});
 on("run", "click", () => {
-  clipboardMode = false;
-  document.body.classList.remove("clipboard-review");
+  leaveCompact();
   runText($("input").value);
 });
 on("copy", "click", copyReview);
 on("open-full", "click", () => action("open"));
-on("from-clipboard", "click", clipboardScrub);
+on("from-clipboard", "click", () => clipboardScrub());
 on("cancel", "click", async () => {
-  clearReview();
-  if (clipboardMode) await invoke("hide_window");
+  clearReview(clipboardMode);
+  if (clipboardMode) {
+    leaveCompact();
+    await invoke("hide_window");
+  }
 });
 on("new-conversation", "click", async () => {
+  const previous = review;
+  clearReview();
   await persist({ ...store, current: null });
-  if (review) {
-    review.base = undefined;
-    runText(review.original);
-  }
+  $("answer").value = "";
+  if (previous?.file) await runDocument();
+  else if (previous && previous.original === $("input").value) runText(previous.original);
 });
 on("restore-run", "click", () => restoreText($("answer").value));
 on("restore-clipboard", "click", () => action("restore"));
+on("verify-reply", "change", () => {
+  $("copy-restored").disabled = !restored || !$("verify-reply").checked;
+});
 on("copy-restored", "click", async () => {
-  await invoke("write_clipboard", { text: $("restored").textContent });
+  const result = restored;
+  if (!result || result.unknown.length || !$("verify-reply").checked ||
+      result.id !== store.current || result.source !== $("answer").value) return;
+  await invoke("write_clipboard", { text: result.output });
+  if (restored !== result) return;
+  if (result.clipboard) {
+    $("answer").value = "";
+    clearRestore();
+    await invoke("hide_window");
+  }
   status("copiedRestored");
 });
 on("recent", "change", async () => {
+  clearReview();
+  clearRestore();
   await persist({ ...store, current: $("recent").value || null });
   status("mappingSelected");
+});
+on("mapping-details", "toggle", () => {
+  const current = currentMapping(store);
+  $("mapping-preview").textContent = $("mapping-details").open && current
+    ? Object.entries(current.placeholders).map(([key, entry]) => key + " → " + entry.value).join("\n")
+    : "";
+});
+on("name-save", "click", async () => {
+  if (!store.current) return;
+  const name = $("conversation-name").value.trim();
+  await persist({
+    ...store,
+    recent: store.recent.map(row => row.id === store.current ? { ...row, name } : row),
+  });
+  $("recent").focus();
+  status("settingsSaved");
 });
 on("dictionary-search", "input", renderDictionary);
 on("aliases", "keydown", (e) => {
@@ -754,6 +1055,12 @@ on("dictionary-form", "submit", async (e) => {
     { term: $("term").value, category: $("category").value, aliases },
   ])[0];
   const next = [...settings.dictionary];
+  const duplicate = next.find((item, index) => index !== editIndex && fold(item.term) === fold(entry.term));
+  if (duplicate) {
+    status("duplicateTerm", duplicate.term);
+    $("term").focus();
+    return;
+  }
   if (editIndex < 0) next.push(entry);
   else next[editIndex] = entry;
   await save({ dictionary: next });
@@ -763,18 +1070,50 @@ on("dictionary-form", "submit", async (e) => {
 on("import-csv", "click", async () => {
   const file = await invoke("choose_file", { kind: "dictionary" });
   if (!file) return;
+  $("status").textContent = "";
   if (file.bytes.length > 5 * 1024 * 1024) {
     status("errCsvSize");
     return;
   }
-  await save({
-    dictionary: importDictionary(
-      new TextDecoder().decode(new Uint8Array(file.bytes)),
-    ),
-  });
+  try {
+    incoming = importDictionary(new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(file.bytes)));
+    $("import-dialog").querySelector('[value="merge"]').checked = true;
+    previewImport();
+    $("import-dialog").showModal();
+    $("import-no").focus();
+  } catch (error) {
+    incoming = null;
+    if (error.duplicateRows) {
+      $("status").textContent = "CSV · term · #" + error.duplicateRows.join(" = #");
+      return;
+    }
+    const row = /^Row (\d+):/.exec(error.message)?.[1];
+    const line = row ? " #" + row : "";
+    $("status").textContent = "CSV" + line + " · term,category,aliases · " + categories.join(", ");
+  }
+});
+function previewImport() {
+  const mode = $("import-dialog").querySelector("input:checked").value;
+  const plan = planDictionary(settings.dictionary, incoming, mode);
+  $("import-counts").textContent = t("importCounts", plan.added, plan.changed, plan.removed);
+  $("import-yes").disabled = !plan.added && !plan.changed && !plan.removed;
+  $("import-preview").textContent = incoming.map(
+    (e) => [e.term, e.category, ...e.aliases].join(" · "),
+  ).join("\n");
+  return plan;
+}
+on("import-dialog", "change", previewImport);
+on("import-dialog", "close", () => {
+  incoming = null;
+  $("import-preview").textContent = "";
+});
+on("import-no", "click", () => $("import-dialog").close());
+on("import-yes", "click", async () => {
+  const plan = previewImport();
+  await save({ dictionary: plan.entries });
+  $("import-dialog").close();
   resetForm();
   renderDictionary();
-  status("dictionaryImported");
 });
 on("export-csv", "click", () =>
   fileSave("dictionary.csv", exportDictionary(settings.dictionary)),
@@ -787,40 +1126,37 @@ on("drop-zone", "dragover", (e) => e.preventDefault());
 on("drop-zone", "drop", async (e) => {
   e.preventDefault();
   const file = e.dataTransfer.files[0];
-  if (file) selectFile({ name: file.name, bytes: await file.arrayBuffer() });
+  if (!file || e.dataTransfer.files.length !== 1 || file.size > 100 * 1024 * 1024)
+    throw new Error("fileError");
+  selectFile({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
 });
 on("choose-mapping", "click", async () => {
   const file = await invoke("choose_file", { kind: "mapping" });
   if (file) {
+    if (review?.file) clearReview();
+    clearDocument();
+    documentMapping = null;
+    $("mapping-name").hidden = $("document-restore").disabled = true;
     documentMapping = validateMapping(
       JSON.parse(new TextDecoder().decode(new Uint8Array(file.bytes))),
     );
     $("document-restore").disabled = !documentFile;
+    $("mapping-name").textContent = file.name + " · " + Object.keys(documentMapping.placeholders).length;
+    $("mapping-name").hidden = false;
   }
 });
 on("document-scrub", "click", () => runDocument());
 on("document-restore", "click", () => runDocument(true));
 on("document-save", "click", async () => {
-  if (
-    await fileSave(
-      documentFile.name.replace(/(\.[^.]+)$/, "-processed$1"),
-      documentResult.output,
-    )
-  ) {
-    if (documentResult.mapping)
-      await persist(
-        commitMapping(
-          store,
-          documentResult.mapping,
-          crypto.randomUUID(),
-          new Date().toISOString(),
-        ),
-      );
-  }
+  const snapshot = documentResult;
+  if (!snapshot || snapshot.unknown?.length || $("document-save").hidden) return;
+  if (await fileSave(documentFile.name.replace(/(\.[^.]+)$/, "-processed$1"), snapshot.output)
+      && snapshot === documentResult) status("documentSaved");
 });
-on("mapping-save", "click", () =>
-  fileSave("mapping.json", JSON.stringify(documentResult.mapping, null, 2)),
-);
+on("mapping-save", "click", () => {
+  if (documentResult?.mapping && !$("mapping-save").hidden)
+    return fileSave("mapping.json", JSON.stringify(documentResult.mapping, null, 2));
+});
 for (const [id, key] of [
   ["skip-review", "skipReview"],
   ["keep-mappings", "keepMappings"],
@@ -852,12 +1188,17 @@ for (const id of ["scrub-shortcut", "restore-shortcut"])
     $(id).dataset.accelerator = accelerator;
     $(id).value = formatShortcut(accelerator);
   });
-on("save-shortcuts", "click", () =>
-  save({
-    scrubShortcut: $("scrub-shortcut").dataset.accelerator,
-    restoreShortcut: $("restore-shortcut").dataset.accelerator,
-  }),
-);
+on("save-shortcuts", "click", async () => {
+  try {
+    await save({
+      scrubShortcut: $("scrub-shortcut").dataset.accelerator,
+      restoreShortcut: $("restore-shortcut").dataset.accelerator,
+    });
+  } catch (error) {
+    renderShortcuts();
+    throw error;
+  }
+});
 on("language", "change", async () => {
   await save({ language: $("language").value });
   setLanguage(settings.language);
@@ -866,6 +1207,9 @@ on("language", "change", async () => {
   renderDictionary();
   await renderRecent();
   if (review) renderReview();
+  if (documentResult) showDocumentWarnings(documentResult);
+  clearRestore();
+  status("settingsSaved");
 });
 on("clear-mappings", "click", () => {
   $("confirmation-text").textContent = t("confirmClear");
@@ -876,9 +1220,12 @@ on("confirm-no", "click", () => $("confirmation").close());
 on("confirm-yes", "click", async () => {
   await invoke("clear_mappings");
   store = emptyStore();
-  clearReview();
+  clearReview(true);
+  clearDocument();
+  clearRestore();
+  $("document-restore").disabled = $("mapping-name").hidden = true;
+  $("mapping-name").textContent = "";
   documentMapping = null;
-  documentResult = null;
   $("answer").value = "";
   $("restored").textContent = "";
   $("confirmation").close();
@@ -888,9 +1235,12 @@ on("confirm-yes", "click", async () => {
 on("dismiss-welcome", "click", async () => {
   await save({ welcomed: true });
   $("welcome").hidden = true;
+  $("status").textContent = "";
 });
 on("sample", "click", async () => {
-  await save({ welcomed: true });
+  if ($("input").value) return;
+  if (!settings.welcomed) await save({ welcomed: true });
+  if ($("input").value) return;
   $("welcome").hidden = true;
   tab("scrub");
   $("input").value = t("sampleText");
@@ -899,11 +1249,20 @@ on("sample", "click", async () => {
   runText($("input").value);
 });
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("restore").hidden && restored && !document.querySelector("dialog[open]")) {
+    e.preventDefault();
+    const { clipboard } = restored;
+    clearRestore();
+    if (clipboard) {
+      $("answer").value = "";
+      invoke("hide_window").catch(failure);
+    } else $("answer").focus();
+    return;
+  }
   if (
     e.key === "Escape" &&
-    !$("confirmation").open &&
-    !$("document-confirm").open &&
-    review
+    !document.querySelector("dialog[open]") &&
+    review && $("review").getClientRects().length
   ) {
     e.preventDefault();
     $("cancel").click();
@@ -911,8 +1270,9 @@ document.addEventListener("keydown", (e) => {
   if (
     e.key === "Enter" &&
     review &&
-    !$("scrub").hidden &&
-    !["TEXTAREA", "INPUT", "BUTTON", "SELECT"].includes(e.target.tagName)
+    !$("scrub").hidden && !review.file &&
+    !document.querySelector("dialog[open]") &&
+    ["BODY", "PRE"].includes(e.target.tagName)
   ) {
     e.preventDefault();
     $("copy").click();
@@ -935,7 +1295,7 @@ try {
   $("version").textContent = boot.version;
   $("wayland").hidden = !boot.wayland;
   $("welcome").hidden = settings.welcomed;
-  status(boot.shortcutError ? "shortcutConflict" : "statusReady");
+  if (boot.shortcutError) status("shortcutConflict");
   await window.__TAURI__.event.listen("action", (event) =>
     action(event.payload).catch(failure),
   );

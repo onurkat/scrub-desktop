@@ -34,6 +34,8 @@ export function personMatches(text, exceptions=[]) {
     return true;
   };
   const add=(start,end,reason,detail)=>{if(valid(start,end))found.push({start,end,value:text.slice(start,end),category:'PERSON',rank:15,reason,detail});};
+  for (const m of text.matchAll(/(?<!\p{L})(?:ad[ıi]?[ \t]+soyad[ıi]?|full name)[ \t]*[:=][ \t]*([\p{L}’'-]+(?:[ \t]+[\p{L}’'-]+){1,2})(?=[ \t]*(?:$|[,;|<]))/gimu))
+    add(m.index + m[0].length - m[1].length, m.index + m[0].length, 'nameHeader');
   for(const m of text.matchAll(titles))add(m.index+m[0].length-m[2].length,m.index+m[0].length,'nameTitle',m[1]);
   for(const m of text.matchAll(greetings))add(m.index+m[0].length-m[1].length,m.index+m[0].length,'nameGreeting');
   let offset=0, signoff=-10;

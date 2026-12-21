@@ -16,6 +16,7 @@ export function validateStore(store) {
   for (const row of store.recent) {
     if (
       typeof row.id !== "string" ||
+      (row.name !== undefined && (typeof row.name !== "string" || row.name.length > 48)) ||
       ids.has(row.id) ||
       !Number.isFinite(Date.parse(row.time))
     )
@@ -33,11 +34,18 @@ export function currentMapping(store) {
 export function commitMapping(store, mapping, id, time) {
   validateMapping(mapping);
   const nextId = store.current || id;
+  const previous = store.recent.find((row) => row.id === nextId);
+  const name = previous?.name;
+  for (const [token, entry] of Object.entries(previous?.mapping.placeholders ?? {})) {
+    const next = mapping.placeholders[token];
+    if (!next || next.value !== entry.value || next.category !== entry.category)
+      throw new Error("mappingConflict");
+  }
   return validateStore({
     version: 1,
     current: nextId,
     recent: [
-      { id: nextId, time, mapping },
+      { id: nextId, time, mapping, ...(name ? { name } : {}) },
       ...store.recent.filter((row) => row.id !== nextId),
     ].slice(0, 10),
   });
@@ -46,27 +54,29 @@ export function bestRestore(text, store) {
   const tokens = [...text.matchAll(placeholderPattern)].map(
     (match) => match[0],
   );
-  if (!tokens.length)
-    return { output: text, unknown: [], count: 0, hasTokens: false };
-  const rows = [...store.recent].sort(
-    (a, b) => Number(b.id === store.current) - Number(a.id === store.current),
-  );
-  let best;
-  for (const row of rows) {
-    const result = restoreDetailed(text, row.mapping);
-    const count = tokens.filter((token) =>
-      Object.hasOwn(row.mapping.placeholders, token),
-    ).length;
-    if (!best || count > best.count)
-      best = { ...result, count, id: row.id, hasTokens: true };
-    if (count === tokens.length) break;
-  }
-  return (
-    best || {
-      output: text,
-      unknown: [...new Set(tokens)],
-      count: 0,
-      hasTokens: true,
+  // Matching labels across clients are ambiguous. Never switch conversations silently.
+  const mapping = currentMapping(store) || { version: 1, placeholders: {} };
+  const result = restoreDetailed(text, mapping);
+  if (mapping.scope) {
+    const conflicts = new Set(result.unknown);
+    for (const row of store.recent) {
+      if (row.id === store.current || row.mapping.scope !== mapping.scope) continue;
+      for (const token of tokens) {
+        const other = row.mapping.placeholders[token];
+        if (other && other.value !== mapping.placeholders[token]?.value)
+          conflicts.add(token);
+      }
     }
-  );
+    result.unknown = [...conflicts];
+  }
+  // A partial substitution can expose someone else's details. Keep the input
+  // intact until the selected conversation accounts for every label.
+  const complete = result.unknown.length === 0;
+  return {
+    ...result,
+    output: complete ? result.output : text,
+    count: complete ? tokens.length : 0,
+    id: store.current,
+    hasTokens: !!(tokens.length || result.unknown.length),
+  };
 }

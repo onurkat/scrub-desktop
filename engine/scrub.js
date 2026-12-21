@@ -1,8 +1,13 @@
 import { detect, categories } from "./detect.js";
-import { dictionaryMatches, fold } from "./dictionary.js";
+import { dictionaryMatches, fold, csvMatches, splitDocxMatches } from "./dictionary.js";
 import { makeReport } from "./report.js";
-import { placeholderPattern, textHash, validateMapping } from "./restore.js";
+import { placeholderPattern, textHash, validateMapping, validateScope } from "./restore.js";
 export { restore } from "./restore.js";
+// A short visible conversation identifier, never a credential.
+function conversationScope() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from(globalThis.crypto.getRandomValues(new Uint8Array(6)), n => alphabet[n & 31]).join("");
+}
 function normalizedView(raw) {
   if (raw.normalize("NFC") === raw) return { text: raw, toRaw: null };
   let text = "",
@@ -24,27 +29,9 @@ export function scrubText(raw, policy = {}) {
   const existing = [...text.matchAll(placeholderPattern)].map((m) => ({
     start: m.index,
     end: m.index + m[0].length,
-    category: m[0].slice(1, m[0].lastIndexOf("_")),
-    n: +m[0].slice(m[0].lastIndexOf("_") + 1, -1),
+    category: m[0].slice(1, m[0].indexOf("_")),
+    n: Number(m[0].slice(1, -1).split("_")[1]),
   }));
-  const d = detect(text, policy.detectors);
-  const detectorSpans = d.matches.filter(m => m.category !== "PERSON").sort((a, b) => a.start - b.start);
-  let furthest = 0;
-  const ends = detectorSpans.map((m) => (furthest = Math.max(furthest, m.end)));
-  const dict = dictionaryMatches(text, policy.dictionary || []).filter((m) => {
-    let lo = 0,
-      hi = detectorSpans.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (detectorSpans[mid].start <= m.start) lo = mid + 1;
-      else hi = mid;
-    }
-    return !lo || ends[lo - 1] < m.end;
-  });
-  // User-defined categories override inferred names, including shorter dictionary terms.
-  const dictionaryOccupied = new Uint8Array(text.length);
-  for (const entry of dict) dictionaryOccupied.fill(1, entry.start, entry.end);
-  d.matches = d.matches.filter(m => { if(m.category !== "PERSON") return true; for(let i=m.start;i<m.end;i++) if(dictionaryOccupied[i]) return false; return true; });
   const rawIndex = (i) => (toRaw ? toRaw[i] : i);
   const normalizedIndex = (i) => {
     if (!toRaw) return i;
@@ -71,8 +58,50 @@ export function scrubText(raw, policy = {}) {
       end = normalizedIndex(m.end);
     return { ...m, start, end, rank: -1, value: text.slice(start, end) };
   });
+  const d = policy.csv ? csvMatches(text, { ...policy, manual }) : detect(text, policy.detectors);
+  // A label already present in a sensitive field must not hide an adjacent value
+  // from the overlap check. Preserve that label and mask the remaining fragments.
+  if (existing.length) d.matches = d.matches.flatMap(m => {
+    if (!["ADDRESS", "SECRET"].includes(m.category) || !m.value.includes("[")) return [m];
+    if (policy.csv && text.slice(m.start, m.end) !== m.value)
+      throw new Error("Review the CSV field containing an existing label.");
+    const fragments = [];
+    let from = 0;
+    function part(to) {
+      const raw = m.value.slice(from, to);
+      const value = raw.trim();
+      if (!value) return;
+      const start = m.start + from + raw.indexOf(value);
+      fragments.push({ ...m, start, end: start + value.length, value });
+    }
+    for (const token of m.value.matchAll(placeholderPattern)) {
+      part(token.index);
+      from = token.index + token[0].length;
+    }
+    if (!from) return [m];
+    part(m.value.length);
+    return fragments;
+  });
+  const detectorSpans = d.matches.filter(m => m.category !== "PERSON").sort((a, b) => a.start - b.start);
+  let furthest = 0;
+  const ends = detectorSpans.map((m) => (furthest = Math.max(furthest, m.end)));
+  const dict = (d.dictionary || dictionaryMatches(text, policy.dictionary || [])).filter((m) => {
+    let lo = 0,
+      hi = detectorSpans.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (detectorSpans[mid].start <= m.start) lo = mid + 1;
+      else hi = mid;
+    }
+    return !lo || ends[lo - 1] < m.end;
+  });
+  // User-defined categories override inferred names, including shorter dictionary terms.
+  const dictionaryOccupied = new Uint8Array(text.length);
+  for (const entry of dict) dictionaryOccupied.fill(1, entry.start, entry.end);
+  d.matches = d.matches.filter(m => { if(m.category !== "PERSON") return true; for(let i=m.start;i<m.end;i++) if(dictionaryOccupied[i]) return false; return true; });
   const kept = new Set((policy.keep || []).map((m) => m.start + ":" + m.end));
-  const all = [...d.matches, ...dict, ...manual].filter(
+  const candidates = [...d.matches, ...dict, ...manual];
+  const all = (policy.docx ? splitDocxMatches(text, candidates) : candidates).filter(
     (m) => !kept.has(rawIndex(m.start) + ":" + rawIndex(m.end)),
   );
   // Longest first, then detector order; occupancy avoids quadratic interval insertion.
@@ -107,7 +136,7 @@ export function scrubText(raw, policy = {}) {
     validateMapping(policy.mapping);
     const dictionaryTerms = new Set((policy.dictionary || []).map((e) => e.category + ":" + fold(e.term.trim())));
     for (const [p, entry] of Object.entries(policy.mapping.placeholders)) {
-      const n = Number(p.slice(p.lastIndexOf("_") + 1, -1));
+      const n = Number(p.slice(1, -1).split("_")[1]);
       if (!Number.isSafeInteger(n) || n >= Number.MAX_SAFE_INTEGER)
         throw new Error("Mapping placeholder number is out of range.");
       mapping.placeholders[p] = { value: entry.value, category: entry.category };
@@ -123,9 +152,25 @@ export function scrubText(raw, policy = {}) {
       if (dictionaryTerms.has(dictionaryKey) && !keys.has(dictionaryKey)) keys.set(dictionaryKey, p);
     }
   }
+  // Never change an existing mapping's label format during a conversation.
+  if (policy.mapping?.scope) mapping.scope = policy.mapping.scope;
+  else if (policy.scoped && !keys.size)
+    mapping.scope = policy.scope === undefined ? conversationScope() : validateScope(policy.scope);
+  const suffix = mapping.scope ? "_" + mapping.scope : "";
+  // A file can be continued independently on multiple devices. Use a fresh
+  // number range for new entries on each detached branch, keeping old labels.
+  if (policy.detached && policy.mapping) {
+    const [hi, lo] = globalThis.crypto.getRandomValues(new Uint32Array(2));
+    const first = 100000000000 + (hi % 200) * 4294967296 + lo;
+    for (const category of categories) numbers[category] = first;
+  }
   const personKeys = new Map(Object.entries(mapping.placeholders).filter(([,e])=>e.category === "PERSON").map(([p,e])=>[fold(e.value),p]));
   // New placeholders never collide with ones already present in the input.
-  for (const e of existing) numbers[e.category] = Math.max(numbers[e.category] || 0, e.n);
+  const reserved = new Set();
+  for (const e of existing) {
+    if (policy.detached && policy.mapping) reserved.add(text.slice(e.start, e.end));
+    else numbers[e.category] = Math.max(numbers[e.category] || 0, e.n);
+  }
   const
     ord = {},
     variants = [],
@@ -145,12 +190,12 @@ export function scrubText(raw, policy = {}) {
     const key = m.category + ":" + normalized;
     let p = keys.get(key) || (m.reason && m.category === "PERSON" ? personKeys.get(normalized) : undefined);
     if (!p) {
-      p =
-        "[" +
-        m.category +
-        "_" +
-        (numbers[m.category] = (numbers[m.category] || 0) + 1) +
-        "]";
+      do {
+        const next = (numbers[m.category] || 0) + 1;
+        if (!Number.isSafeInteger(next)) throw new Error("Mapping placeholder number is out of range.");
+        numbers[m.category] = next;
+        p = "[" + m.category + "_" + next + suffix + "]";
+      } while (mapping.placeholders[p] || reserved.has(p));
       keys.set(key, p);
       mapping.placeholders[p] = {
         // Dictionary matches record the canonical term, so an alias or a differently cased mention restores
@@ -177,12 +222,20 @@ export function scrubText(raw, policy = {}) {
   }
   if (existing.length)
     mapping.keptPlaceholders = existing.length;
-  return {
-    output,
-    mapping,
-    report: makeReport(
+  // A warning is resolved only when the whole flagged range is masked.
+  function needsReview(r) {
+    let lo = 0, hi = accepted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (accepted[mid].start <= r.offset) lo = mid + 1;
+      else hi = mid;
+    }
+    const end = r.text.startsWith("-----BEGIN") ? text.length : r.offset + r.text.length;
+    return !lo || accepted[lo - 1].end < end;
+  }
+  const report = makeReport(
       accepted,
-      d.review.map((r) => ({
+      d.review.filter(needsReview).map((r) => ({
         ...r,
         offset: rawIndex(r.offset),
         text: raw.slice(rawIndex(r.offset), rawIndex(r.offset + r.text.length)),
@@ -190,7 +243,10 @@ export function scrubText(raw, policy = {}) {
       raw.length,
       output.length,
       existing.length ? [existing.length + " existing placeholders kept as-is"] : [],
-    ),
+    );
+  if (policy.csv) report.csvFormulaCount = d.csvFormulas.filter(needsReview).length;
+  return {
+    output, mapping, report,
     matches: accepted.map((m) => ({ ...m, start: m.rawStart, end: m.rawEnd })),
     inputText: raw,
   };

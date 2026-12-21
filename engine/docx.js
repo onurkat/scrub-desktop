@@ -1,9 +1,11 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 import { scrubText } from "./scrub.js";
 import { defaults } from "./detect.js";
-import { restoreDetailed, isExactOutput, textHash } from "./restore.js";
+import { restoreDetailed, isExactOutput, textHash, possibleLabel } from "./restore.js";
 const allowed =
   /^word\/(?:document|header\d*|footer\d*|footnotes|endnotes|comments|commentsExtended|people|glossary\/document)\.xml$/;
+const coreNamespace = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties";
+const creatorNamespace = "http://purl.org/dc/elements/1.1/";
 function decode(s) {
   return s.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (all, v) => {
     if (v[0] === "#") {
@@ -30,7 +32,9 @@ export function textModel(
   const scopes = [new Map([["xml", "http://www.w3.org/XML/1998/namespace"]])];
   const instructions = [];
   let instruction = null;
-  const tokens = /<(?:[^>"']|"[^"]*"|'[^']*')*>|[^<]+/g;
+  const tokens = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(?:[^>"']|"[^"]*"|'[^']*')*>|[^<]+/g;
+  const properties = [];
+  let property;
   let text = "",
     nodes = [],
     active = null,
@@ -71,15 +75,19 @@ export function textModel(
       continue;
     }
     if (/^<\?|^<!--/.test(token)) continue;
+    if (token.startsWith("<![CDATA[")) {
+      if (rootNamespace === coreNamespace) continue;
+      throw new Error("Unsupported CDATA in DOCX text.");
+    }
     const name = /^<\/?([^\s/>]+)/.exec(token)?.[1];
     if (!name) continue;
     const closing = token.startsWith("</"),
       self = /\/\s*>$/.test(token);
     const scope = new Map(scopes[scopes.length - 1]);
+    const attrs = closing ? [] : [
+      ...token.matchAll(/\s([^\s=<>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g),
+    ];
     if (!closing) {
-      const attrs = [
-        ...token.matchAll(/\s([^\s=<>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g),
-      ];
       for (const binding of attrs.filter(
         (a) => a[1] === "xmlns" || a[1].startsWith("xmlns:"),
       )) {
@@ -107,21 +115,28 @@ export function textModel(
     const colon = name.indexOf(":"),
       prefix = colon < 0 ? "" : name.slice(0, colon);
     const local = prefixes.has(prefix) ? name.slice(colon + 1) : "";
+    if (rootNamespace === coreNamespace) {
+      const fieldName = name.slice(colon + 1);
+      if (!closing && property)
+        throw new Error("Unsupported markup in a DOCX author property.");
+      if (!closing && (fieldName === "creator" || fieldName === "lastModifiedBy")) {
+        const expected = fieldName === "creator" ? creatorNamespace : coreNamespace;
+        if (scope.get(prefix) !== expected)
+          throw new Error("Cannot verify the DOCX author property namespace.");
+        if (!self) property = { name, fieldName, from: at + token.length };
+      } else if (closing && property?.name === name) {
+        if (property.from !== at) properties.push({ ...property, to: at });
+        property = null;
+      }
+    }
     // Reviewer identities on tracked changes and comments are part of the text model (same numbering/dictionary).
     if (!closing) {
-      const author = /\s(?:[^\s=:"\'/>]+:)?author=(?:"([^"]*)"|'([^']*)')/.exec(
-        token,
-      );
-      const authorValue = author && (author[1] ?? author[2]);
+      const author = attrs.find(a => /(?:^|:)author$/.test(a[1]));
+      const authorValue = author && (author[2] ?? author[3]);
       if (author && authorValue) {
-        const from =
-          at +
-          author.index +
-          author[0].indexOf(author[0].includes('"') ? '"' : "'") +
-          1;
+        const from = at + author.index + author[0].length - authorValue.length - 1;
         const value = decode(authorValue);
-        const initials =
-          /\s(?:[^\s=:"\'/>]+:)?initials=(?:"([^"]*)"|'([^']*)')/.exec(token);
+        const initials = attrs.find(a => /(?:^|:)initials$/.test(a[1]));
         text += "\n"; // the author is its own line in the text model, never glued to run text
         nodes.push({
           from,
@@ -133,11 +148,7 @@ export function textModel(
           attr: "author",
           initials: initials
             ? {
-                from:
-                  at +
-                  initials.index +
-                  initials[0].indexOf(initials[1] !== undefined ? '"' : "'") +
-                  1,
+                from: at + initials.index + initials[0].length - (initials[2] ?? initials[3]).length - 1,
                 to: at + initials.index + initials[0].length - 1,
               }
             : null,
@@ -154,16 +165,16 @@ export function textModel(
       continue;
     }
     if (local === "fldChar") {
-      if (/fldCharType=["']begin/.test(token)) {
+      if (/fldCharType\s*=\s*["']begin/.test(token)) {
         field.push({ result: false, group: { text: "", nodes: [] } });
         instructions.push(field[field.length - 1].group);
         fields++;
       }
-      if (/fldCharType=["']separate/.test(token)) {
+      if (/fldCharType\s*=\s*["']separate/.test(token)) {
         if (!field.length) throw new Error("Malformed DOCX field separator.");
         field[field.length - 1].result = true;
       }
-      if (/fldCharType=["']end/.test(token)) {
+      if (/fldCharType\s*=\s*["']end/.test(token)) {
         if (!field.length) throw new Error("Malformed DOCX field end.");
         field.pop();
       }
@@ -218,7 +229,7 @@ export function textModel(
   if (!rootSeen) throw new Error("Unsupported DOCX namespace layout.");
   if (stack.length) throw new Error("Unclosed DOCX XML element.");
   if (field.length) throw new Error("Unclosed DOCX field.");
-  return { text, nodes, images, objects, fields, tracked, instructions };
+  return { text, nodes, images, objects, fields, tracked, instructions, properties };
 }
 export function loadDocx(bytes) {
   if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
@@ -301,7 +312,7 @@ function replaceXML(model, matches) {
       continue;
     }
     edits.push({ from: node.from, to: node.to, value: encode(value) });
-    if (!/xml:space=/.test(node.open.token))
+    if (!/xml:space\s*=/.test(node.open.token))
       opens.set(node.open.from, {
         from: node.open.from,
         to: node.open.to,
@@ -371,15 +382,16 @@ function scrubTargetURL(target, clean) {
   const path = question < 0 ? main : main.slice(0, question);
   const prefix = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/]*/i.exec(path)?.[0] ||
     /^[a-z][a-z0-9+.-]*:/i.exec(path)?.[0] || "";
-  const component = (raw) => {
-    const decoded = decodedURI(raw), output = clean(decoded);
+  const component = (raw, secret = false) => {
+    const decoded = decodedURI(raw), output = clean(decoded, secret === true);
     if (output === decoded) return raw;
-    return encodeURIComponent(output).replace(/%5B([A-Z]+_\d+)%5D/g, "[$1]");
+    return encodeURIComponent(output).replace(/%5B([A-Z]+_\d+(?:_[A-Z0-9]{6})?)%5D/g, "[$1]");
   };
   const pathname = path.slice(prefix.length).split("/").map(component).join("/");
   const query = question < 0 ? "" : "?" + main.slice(question + 1).split("&").map(pair => {
     const equal = pair.indexOf("=");
-    return equal < 0 ? component(pair) : pair.slice(0, equal + 1) + component(pair.slice(equal + 1));
+    const secret = /(?:token|key|sig|signature|auth|session|password|secret|code)$/i.test(decodedURI(pair.slice(0, equal)));
+    return equal < 0 ? component(pair) : pair.slice(0, equal + 1) + component(pair.slice(equal + 1), secret);
   }).join("&");
   return prefix + pathname + query + (fragment ? "#" + component(fragment.slice(1)) : "");
 }
@@ -390,7 +402,12 @@ function restoreTargetAttribute(raw) {
 }
 export function scrubDocx(bytes, policy = {}) {
   const doc = loadDocx(bytes),
-    result = scrubText(doc.text, policy);
+    result = scrubText(doc.text, { ...policy, docx: true, csv: false });
+  const labels = new Set(result.matches.map(m => m.placeholder));
+  function include(cleaned) {
+    Object.assign(result.mapping.placeholders, cleaned.mapping.placeholders);
+    for (const match of cleaned.matches) labels.add(match.placeholder);
+  }
   for (const model of doc.models)
     doc.parts[model.name] = strToU8(replaceXML(model, result.matches));
   // Reparse after visible edits so instruction offsets still point into current XML.
@@ -453,7 +470,7 @@ export function scrubDocx(bytes, policy = {}) {
         detectors,
         manual,
       });
-      Object.assign(result.mapping.placeholders, cleaned.mapping.placeholders);
+      include(cleaned);
       if (cleaned.mapping.variants?.length) {
         (result.mapping.docxInstructions ||= []).push({
           part: model.name,
@@ -481,6 +498,8 @@ export function scrubDocx(bytes, policy = {}) {
     doc.parts[model.name] = strToU8(replaceXML({ ...model, nodes }, matches));
   }
   const skipped = [];
+  const unchecked = {links: 0, properties: 0, images: 0, objects: 0, fields: 0,
+    customXml: Object.keys(doc.parts).filter(path => /^customXml\/.*\.xml$/i.test(path)).length};
   if (doc.parts["word/people.xml"]) {
     // Presence info carries account identifiers (userId/providerId); drop it entirely.
     const xml = strFromU8(doc.parts["word/people.xml"]);
@@ -521,15 +540,19 @@ export function scrubDocx(bytes, policy = {}) {
       const decoded = decode(raw);
       const target = decoded.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
       if (mailIndex < 0) {
-        hasOtherURL ||= /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target);
+        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) {
+          hasOtherURL = true;
+          unchecked.links++;
+        }
         let changed = false;
-        const output = scrubTargetURL(decoded, text => {
+        const output = scrubTargetURL(decoded, (text, secret) => {
           const cleaned = scrubText(text, {
+            manual: secret && text ? [{start: 0, end: text.length, category: "SECRET"}] : [],
             mapping: result.mapping,
             detectors: { ...detectors, email: true },
             dictionary: policy.dictionary,
           });
-          Object.assign(result.mapping.placeholders, cleaned.mapping.placeholders);
+          include(cleaned);
           changed ||= cleaned.matches.length > 0;
           return cleaned.output;
         });
@@ -557,8 +580,8 @@ export function scrubDocx(bytes, policy = {}) {
         mapping: result.mapping,
         detectors: { ...detectors, email: true },
       });
-      Object.assign(result.mapping.placeholders, cleaned.mapping.placeholders);
-      if (!cleaned.matches.length && !/^\[EMAIL_\d+\]$/.test(address))
+      include(cleaned);
+      if (!cleaned.matches.length && !/^\[EMAIL_\d+(?:_[A-Z0-9]{6})?\]$/.test(address))
         keptMail++;
       if (!cleaned.matches.length && question < 0) return raw;
       const value = encode(target.slice(0, 7) + cleaned.output)
@@ -607,15 +630,21 @@ export function scrubDocx(bytes, policy = {}) {
         [...keptAuthors].join(", "),
     );
   if (doc.parts["docProps/core.xml"]) {
-    const xml = strFromU8(doc.parts["docProps/core.xml"]);
-    const out = xml.replace(
-      /(<(?:dc:creator|cp:lastModifiedBy)>)[^<]*(<\/)/g,
-      "$1$2",
-    );
-    if (out !== xml) {
-      doc.parts["docProps/core.xml"] = strToU8(out);
-      skipped.push("document properties: creator and last-modified-by cleared");
+    let xml = strFromU8(doc.parts["docProps/core.xml"]);
+    const { properties } = textModel(xml, 0, coreNamespace);
+    if (properties.length) {
+      for (const { from, to, fieldName } of properties.reverse()) {
+        xml = xml.slice(0, from) + xml.slice(to);
+        skipped.push("document properties: " + fieldName + " cleared");
+      }
+      doc.parts["docProps/core.xml"] = strToU8(xml);
     }
+  }
+  unchecked.links += keptMail;
+  for (const [path, bytes] of Object.entries(doc.parts)) {
+    if (!/^docProps\/.*\.xml$/i.test(path)) continue;
+    const xml = strFromU8(bytes);
+    unchecked.properties += [...xml.matchAll(/<([\w:.-]+)\b[^>]*>[^<]*\S(?=<\/\1>)/g)].length;
   }
   for (const [key, label] of [
     ["images", "images"],
@@ -626,6 +655,7 @@ export function scrubDocx(bytes, policy = {}) {
     ],
   ]) {
     const n = doc.models.reduce((s, m) => s + m[key], 0);
+    unchecked[key] = n;
     if (n) skipped.push(n + " " + label + " not inspected");
   }
   if (doc.models.some((m) => m.tracked))
@@ -636,7 +666,9 @@ export function scrubDocx(bytes, policy = {}) {
       : "Image text, embedded objects, custom XML, non-mailto hyperlink targets, and document properties other than creator/last-modified-by are not anonymised. Inspect these before sharing.",
   );
   result.report.skipped = skipped;
-  return { ...result, output: pack(doc.parts), outputText: result.output };
+  result.report.unchecked = unchecked;
+  result.report.mailto = rels;
+  return { ...result, output: pack(doc.parts), outputText: result.output, documentLabels: [...labels] };
 }
 export function restoreDocx(bytes, mapping) {
   const doc = loadDocx(bytes),
@@ -648,9 +680,7 @@ export function restoreDocx(bytes, mapping) {
       (v) => [v.placeholder + ":" + v.ordinal, v.value],
     ),
   );
-  for (const m of doc.text.matchAll(
-    /\[(?:PERSON|ORG|EMAIL|PHONE|IBAN|CARD|ID|SECRET|URL|ADDRESS|MONEY|TERM)_\d+\]/g,
-  )) {
+  for (const m of doc.text.matchAll(possibleLabel)) {
     const r = restoreDetailed(m[0], mapping);
     r.unknown.forEach((p) => unknown.add(p));
     if (r.output !== m[0])
@@ -676,9 +706,7 @@ export function restoreDocx(bytes, mapping) {
           v.outputHash === textHash(group.text),
       );
       const ordinals = {};
-      for (const m of group.text.matchAll(
-        /\[(?:PERSON|ORG|EMAIL|PHONE|IBAN|CARD|ID|SECRET|URL|ADDRESS|MONEY|TERM)_\d+\]/g,
-      )) {
+      for (const m of group.text.matchAll(possibleLabel)) {
         const r = restoreDetailed(m[0], {
           ...mapping,
           outputHash: undefined,
@@ -733,5 +761,5 @@ export function restoreDocx(bytes, mapping) {
       }),
     );
   }
-  return { output: pack(doc.parts), unknown: [...unknown] };
+  return { output: unknown.size ? bytes : pack(doc.parts), unknown: [...unknown] };
 }

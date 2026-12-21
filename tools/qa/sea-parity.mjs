@@ -15,18 +15,33 @@ function check(args, input = "") {
   );
   const native = spawnSync(binary, args, options);
   assert.equal(native.status, source.status);
-  assert.equal(native.stdout, source.stdout);
+  if (args[0] === "--mapping") {
+    for (const result of [source, native])
+      assert.match(result.stdout, /^Contact \[EMAIL_1_[A-Z0-9]{6}\]$/);
+  } else assert.equal(native.stdout, source.stdout);
   assert.equal(native.stderr, source.stderr);
+  return native;
 }
 check(["--report", "--fail-on-detect"], "Contact jane@example.com");
+check(["proxy", "--help"]);
 check(
+  ["hook", "run", "claude-code"],
+  JSON.stringify({ prompt: "contact@example.com" }),
+);
+check(
+  ["hook", "run", "gemini"],
+  JSON.stringify({ prompt: "-----BEGIN PRIVATE KEY----- TEST" }),
+);
+check([], "[EMAIL_1] and other@example.com");
+const masked = check(
   ["--mapping", ".artifacts/sea-parity/map.json"],
   "Contact jane@example.com",
 );
-check(
+const restored = check(
   ["restore", "--mapping", ".artifacts/sea-parity/map.json"],
-  "Reply [EMAIL_1]",
+  masked.stdout.replace("Contact", "Reply"),
 );
+assert.equal(restored.stdout, "Reply jane@example.com");
 for (const file of await readdir("locales")) {
   if (!/^[a-z]{2}(?:_[A-Z]{2})?\.json$/.test(file)) continue;
   check([
@@ -38,5 +53,5 @@ for (const file of await readdir("locales")) {
   ]);
 }
 console.log(
-  "SEA/source parity: scrub, restore and all 34 localized DOCX warnings",
+  "SEA/source parity: proxy help, hooks, scrub, restore and all 34 localized DOCX warnings",
 );

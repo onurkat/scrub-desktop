@@ -57,7 +57,7 @@ export async function bridge(page) {
               return {
                 settings: q.settings,
                 mappings: q.store,
-                version: "1.1.0",
+                version: "1.2.0",
                 wayland: false,
               };
             case "frontend_ready":
@@ -69,7 +69,7 @@ export async function bridge(page) {
               return (q.settings = { ...q.settings, ...args.value });
             case "set_mappings":
               q.store = args.value;
-              return;
+              return q.store;
             case "clear_mappings":
               q.store = { version: 1, current: null, recent: [] };
               return;
@@ -77,8 +77,10 @@ export async function bridge(page) {
               if (q.clipboardError) throw Error("clipboardEmpty");
               return q.clipboard;
             case "write_clipboard":
+              if (q.writeError) throw "clipboardError";
               q.clipboard = args.text;
-              return;
+              if (args.mappings) q.store = args.mappings;
+              return args.mappings;
             case "notify":
               q.notifications.push(args.message);
               return;
@@ -88,6 +90,7 @@ export async function bridge(page) {
             case "choose_file":
               return q.file || null;
             case "save_file":
+              if (args.mappings) q.store = args.mappings;
               q.saved = args;
               return true;
             default:

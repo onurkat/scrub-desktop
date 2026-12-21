@@ -17,10 +17,9 @@ export function setLanguage(code) {
 export function formatShortcut(value) {
   if (!/Mac/i.test(navigator.platform)) return value;
   return value
-    .replace(/Ctrl\+/g, "⌃")
-    .replace(/Alt\+/g, "⌥")
-    .replace(/Shift\+/g, "⇧")
-    .replace(/Super\+|Meta\+/g, "⌘");
+    .replace(/Ctrl\+/g, "Control+")
+    .replace(/Alt\+/g, "Option+")
+    .replace(/Super\+|Meta\+/g, "Command+");
 }
 export function t(key, ...args) {
   const value = locales[language][key];

@@ -3,13 +3,13 @@
 Run the following commands to reproduce the source archive used by both formulas.
 
 ```sh
-git archive --format=tar.gz --prefix=scrub-desktop-1.2.0/ \
-  -o scrub-desktop-1.2.0-source.tar.gz c8db2b726dd62800a33e19353ff7c69fa3b24bb8
-sha256sum scrub-desktop-1.2.0-source.tar.gz
+git archive --format=tar.gz --prefix=scrub-desktop-1.2.1/ \
+  -o scrub-desktop-1.2.1-source.tar.gz b5ccfa26ced33098d54f48fd75c319e837d93035
+sha256sum scrub-desktop-1.2.1-source.tar.gz
 ```
 
-Expected SHA-256 is `0d4c76ef1ba8a033ae25e7e7e648bbb9f7dfab226779b2a737b8a079e6be1a2d`.
-The owner must attach that exact archive to the v1.2.0 release before the public
+Expected SHA-256 is `afae27acb9a91fb04451a332c76203a9616b3a1edba51df6bcea7e2f4a96c15c`.
+The owner must attach that exact archive to the v1.2.1 release before the public
 formulas can install. If application code changes, regenerate the archive and
 update both checksums before publishing. Formula metadata may be maintained in
 later commits without changing the archived application source.

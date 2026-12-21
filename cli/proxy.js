@@ -59,6 +59,32 @@ async function read(stream, max) {
   );
 }
 
+// Closing while a local client is still writing can replace the 413 with
+// EPIPE. Discard small overruns without buffering or parsing rejected data.
+function drainOverflow(req) {
+  const length = Number(req.headers["content-length"]);
+  const allowance = 64 * 1024;
+  if (req.complete || req.destroyed || length > inputLimit + allowance) return;
+  return new Promise((resolve) => {
+    // A chunked request has already crossed inputLimit in read().
+    let remaining = allowance;
+    const timer = setTimeout(finish, 250);
+    function discard(chunk) {
+      remaining -= chunk.length;
+      if (remaining <= 0) finish();
+    }
+    function finish() {
+      clearTimeout(timer);
+      req.off("data", discard).off("end", finish).off("close", finish);
+      req.pause();
+      resolve();
+    }
+    req.once("end", finish).once("close", finish);
+    if (!length) req.on("data", discard);
+    req.resume();
+  });
+}
+
 export async function startProxy({
   provider,
   token,
@@ -157,17 +183,19 @@ export async function startProxy({
         req.headers["content-encoding"]
       )
         return send(415, "Only uncompressed JSON is supported.");
-      if (Number(req.headers["content-length"]) > inputLimit)
+      if (Number(req.headers["content-length"]) > inputLimit) {
+        await drainOverflow(req);
         return send(413, "Request too large.");
+      }
       let parsed;
       try {
         parsed = JSON.parse(
           await read(req.iterator({ destroyOnReturn: false }), inputLimit),
         );
       } catch (error) {
-        return error instanceof RangeError
-          ? send(413, "Request too large.")
-          : send(400, "Invalid JSON.");
+        if (!(error instanceof RangeError)) return send(400, "Invalid JSON.");
+        await drainOverflow(req);
+        return send(413, "Request too large.");
       }
       let body, mapping, codex;
       try {

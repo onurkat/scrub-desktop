@@ -78,6 +78,7 @@
   "newConversation": "Nowa rozmowa",
   "skipReview": "Kopiuj zamaskowany tekst automatycznie, jeśli nie ma ostrzeżeń",
   "autostart": "Uruchamiaj przy logowaniu",
+  "autostartError": "Nie udało się zmienić ustawienia uruchamiania przy logowaniu. Sprawdź ustawienia systemowe.",
   "language": "Język",
   "automaticLanguage": "Język systemu",
   "shortcutLabel": "Skróty klawiszowe - naciśnij kombinację",

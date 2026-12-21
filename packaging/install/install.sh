@@ -1,7 +1,7 @@
 #!/bin/sh
 main() (
   set -eu
-  version=${SCRUB_VERSION:-1.2.0}
+  version=${SCRUB_VERSION:-1.2.1}
   cli_only=0 system=0 hook=0 uninstall=0 dry=0
   manual=https://github.com/onurkat/scrub-desktop#install
   fail() { printf '%s\n' "$*" >&2; exit 1; }
@@ -15,7 +15,11 @@ main() (
     esac
     shift
   done
-  case $version in latest) ;; *) printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail 'Invalid version';; esac
+  valid_version() {
+    case $1 in ''|*[!0-9.]*) return 1;; esac
+    printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+  }
+  [ "$version" = latest ] || valid_version "$version" || fail 'Invalid version'
   os=$(uname -s); arch=$(uname -m)
   case $os in Linux) platform=linux;; Darwin) platform=darwin;; *) fail "Unsupported OS $os. See $manual";; esac
   case $arch in x86_64|amd64) arch=x64; apparch=amd64;; arm64|aarch64) arch=arm64; apparch=aarch64;; *) fail "Unsupported architecture $arch. See $manual";; esac
@@ -117,6 +121,7 @@ main() (
   if [ ! -f "$stage/scrub" ] || [ -L "$stage/scrub" ]; then fail 'Invalid CLI binary'; fi
   chmod 755 "$stage/scrub"
   installed_version=$("$stage/scrub" --version)
+  valid_version "$installed_version" || fail 'Invalid CLI version'
   [ "$version" = latest ] || [ "$version" = "$installed_version" ] || fail 'CLI version does not match requested release'
   if [ "$cli_only" = 0 ]; then
     own "$bin/scrub-desktop"
@@ -133,11 +138,18 @@ main() (
       verify scrub.png
     else own deb:scrub; fi
   fi
-  sort -u "$stage/new-manifest" > "$manifest"
   mkdir -p "$bin"
-  cp "$stage/scrub" "$bin/.scrub-install"
-  chmod 755 "$bin/.scrub-install"
-  mv -f "$bin/.scrub-install" "$bin/scrub"
+  if [ "$hook" = 1 ]; then
+    # Validate settings and run the optional setup before replacing the CLI.
+    hook_result=$("$stage/scrub" hook install claude-code --user)
+    printf '%s\n' "$hook_result"
+    if [ "$hook_result" = 'Scrub hook installed (user).' ]; then
+      printf '%s\n' hook:claude-code >> "$stage/new-manifest"
+    fi
+  fi
+  sort -u "$stage/new-manifest" > "$stage/manifest"
+  mv -f "$stage/scrub" "$bin/scrub"
+  mv -f "$stage/manifest" "$manifest"
   if [ "$cli_only" = 0 ]; then
     if [ "$os" = Darwin ]; then
       mkdir -p "$(dirname "$macapp")"
@@ -162,12 +174,6 @@ main() (
     fi
     # Symlinks preserve arbitrary spaces and shell metacharacters in HOME.
     ln -sfn "$target" "$bin/scrub-desktop"
-  fi
-  sort -u "$stage/new-manifest" > "$manifest"
-  if [ "$hook" = 1 ]; then
-    hook_result=$("$bin/scrub" hook install claude-code --user)
-    printf '%s\n' "$hook_result"
-    case $hook_result in *'already installed'*) ;; *) printf '%s\n' hook:claude-code >> "$manifest";; esac
   fi
   printf 'Scrub %s is installed\n' "$installed_version"
   # shellcheck disable=SC2016

@@ -78,6 +78,7 @@
   "newConversation": "Perbualan baharu",
   "skipReview": "Salin teks bertopeng secara automatik jika tiada amaran",
   "autostart": "Mula semasa log masuk",
+  "autostartError": "Tetapan mula automatik semasa log masuk tidak dapat diubah. Semak tetapan sistem.",
   "language": "Bahasa",
   "automaticLanguage": "Bahasa sistem",
   "shortcutLabel": "Pintasan - tekan gabungan kekunci",

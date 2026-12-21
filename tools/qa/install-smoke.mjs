@@ -5,6 +5,7 @@ import { readFile, writeFile, mkdir, access, rm } from "node:fs/promises";
 import { resolve, join, basename } from "node:path";
 import assert from "node:assert/strict";
 const root = resolve(".artifacts/install-assets");
+const { version } = JSON.parse(await readFile("package.json", "utf8"));
 const home = resolve(".artifacts/install home");
 await rm(home, { recursive: true, force: true });
 await mkdir(home, { recursive: true });
@@ -93,7 +94,7 @@ try {
     await writeFile(sumsPath, sums);
   }
   await install();
-  assert.equal(await run(binary, ["--version"]), "1.2.0");
+  assert.equal(await run(binary, ["--version"]), version);
   if (process.platform === "linux" && !cliOnly)
     await run("sh", [
       "-c",
@@ -145,6 +146,21 @@ try {
   await install([flag("cli-only"), flag("with-claude-code")]);
   await install([flag("uninstall")]);
   assert.equal(await readFile(settingsFile, "utf8"), existing);
+  // An upgraded user hook must not become owned by the installer.
+  const legacy = JSON.parse(existing);
+  const hook = legacy.hooks.UserPromptSubmit.at(-1).hooks[0];
+  delete hook.onFailure;
+  await writeFile(settingsFile, JSON.stringify(legacy));
+  await install([flag("cli-only"), flag("with-claude-code")]);
+  await install([flag("uninstall")]);
+  hook.onFailure = "block";
+  assert.deepEqual(JSON.parse(await readFile(settingsFile, "utf8")), legacy);
+  // Bad user settings must not leave a partial CLI installation.
+  await writeFile(settingsFile, "{bad");
+  await install([flag("cli-only"), flag("with-claude-code")], false);
+  await assert.rejects(access(binary));
+  await assert.rejects(access(manifest));
+  assert.equal(await readFile(settingsFile, "utf8"), "{bad");
   console.log(
     `PASS real assets: tamper rejection, version, ${win || cliOnly ? "CLI" : "desktop self-test and clipboard"}, upgrade, uninstall, settings preservation`,
   );

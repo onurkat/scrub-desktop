@@ -78,6 +78,7 @@
   "newConversation": "Új beszélgetés",
   "skipReview": "A maszkolt szöveg automatikus másolása, ha nincs figyelmeztetés",
   "autostart": "Indítás bejelentkezéskor",
+  "autostartError": "Nem sikerült módosítani a bejelentkezéskori indítást. Ellenőrizze a rendszerbeállításokat.",
   "language": "Nyelv",
   "automaticLanguage": "Rendszer nyelve",
   "shortcutLabel": "Gyorsbillentyűk - nyomjon meg egy kombinációt",

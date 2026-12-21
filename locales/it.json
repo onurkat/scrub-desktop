@@ -78,6 +78,7 @@
   "newConversation": "Nuova conversazione",
   "skipReview": "Copia automaticamente il testo mascherato se non ci sono avvisi",
   "autostart": "Avvia all’accesso",
+  "autostartError": "Impossibile modificare l’avvio automatico all’accesso. Controlla le impostazioni di sistema.",
   "language": "Lingua",
   "automaticLanguage": "Lingua di sistema",
   "shortcutLabel": "Scorciatoie - premi una combinazione di tasti",

@@ -12,6 +12,8 @@ class ScrubDesktop < Formula
     system "npm", "ci"
     system "npx", "tauri", "build", "--bundles", "app"
     prefix.install "src-tauri/target/release/bundle/macos/Scrub.app"
+    system "codesign", "--force", "--deep", "-s", "-", prefix/"Scrub.app"
+    system "codesign", "--verify", "--deep", "--strict", prefix/"Scrub.app"
     (bin/"scrub-desktop").write <<~SH
       #!/bin/sh
       exec "#{prefix}/Scrub.app/Contents/MacOS/scrub-desktop" "$@"

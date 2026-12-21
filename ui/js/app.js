@@ -87,6 +87,7 @@ function failure(error) {
   status(
     [
       "shortcutConflict",
+      "autostartError",
       "mappingConflict",
       "storageError",
       "fileError",
@@ -761,14 +762,23 @@ async function fileSave(name, bytes, mappings = null) {
     ),
   });
 }
-function selectFile(file) {
+function clearFile() {
   if (review?.file) clearReview();
-  clearDocument();
+  else clearDocument();
   documentFile = null;
   $("document-scrub").disabled = $("document-restore").disabled = true;
   $("drop-zone").classList.remove("selected");
   $("document-name").textContent = "";
   $("document-hint").hidden = false;
+}
+function clearDocumentMapping() {
+  if (review?.file) clearReview();
+  else clearDocument();
+  documentMapping = null;
+  $("mapping-name").textContent = "";
+  $("mapping-name").hidden = $("document-restore").disabled = true;
+}
+function selectFile(file) {
   if (!/\.(docx|txt|csv|md)$/i.test(file.name) || file.bytes.length > 100 * 1024 * 1024)
     throw new Error("fileError");
   documentFile = { name: file.name, bytes: new Uint8Array(file.bytes) };
@@ -837,8 +847,7 @@ function renderSettings() {
   ])
     $(id).checked = settings[key];
   renderShortcuts();
-  $("name-exceptions").value=(settings.detectors.nameExceptions||[]).join("\n");
-  $("name-exceptions").onchange=async()=>{try{await save({detectors:{...settings.detectors,nameExceptions:$("name-exceptions").value.split("\n").map(s=>s.trim()).filter(Boolean)}});}catch(error){failure(error);}};
+  $("name-exceptions").value = (settings.detectors.nameExceptions || []).join("\n");
   $("detectors").replaceChildren();
   $("welcome-help").textContent = t("welcomeClipboard", settings.scrubShortcut, settings.restoreShortcut);
   for (const [key, label] of Object.entries(detectorKeys)) {
@@ -1021,7 +1030,12 @@ on("copy-restored", "click", async () => {
 on("recent", "change", async () => {
   clearReview();
   clearRestore();
-  await persist({ ...store, current: $("recent").value || null });
+  try {
+    await persist({ ...store, current: $("recent").value || null });
+  } catch (error) {
+    $("recent").value = store.current || "";
+    throw error;
+  }
   status("mappingSelected");
 });
 on("mapping-details", "toggle", () => {
@@ -1119,31 +1133,45 @@ on("export-csv", "click", () =>
   fileSave("dictionary.csv", exportDictionary(settings.dictionary)),
 );
 on("choose-document", "click", async () => {
-  const file = await invoke("choose_file", { kind: "document" });
-  if (file) selectFile(file);
+  const file = await invoke("choose_file", { kind: "document" }).catch((error) => {
+    clearFile();
+    throw error;
+  });
+  if (!file) return;
+  clearFile();
+  selectFile(file);
 });
 on("drop-zone", "dragover", (e) => e.preventDefault());
 on("drop-zone", "drop", async (e) => {
   e.preventDefault();
   const file = e.dataTransfer.files[0];
+  clearFile();
   if (!file || e.dataTransfer.files.length !== 1 || file.size > 100 * 1024 * 1024)
     throw new Error("fileError");
-  selectFile({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+  const revision = documentRevision;
+  const bytes = await file.arrayBuffer().catch(() => null);
+  if (revision !== documentRevision) return;
+  if (!bytes) throw new Error("fileError");
+  selectFile({ name: file.name, bytes });
 });
 on("choose-mapping", "click", async () => {
-  const file = await invoke("choose_file", { kind: "mapping" });
-  if (file) {
-    if (review?.file) clearReview();
-    clearDocument();
-    documentMapping = null;
-    $("mapping-name").hidden = $("document-restore").disabled = true;
+  const file = await invoke("choose_file", { kind: "mapping" }).catch((error) => {
+    clearDocumentMapping();
+    throw error;
+  });
+  if (!file) return;
+  clearDocumentMapping();
+  try {
     documentMapping = validateMapping(
-      JSON.parse(new TextDecoder().decode(new Uint8Array(file.bytes))),
+      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(file.bytes))),
     );
-    $("document-restore").disabled = !documentFile;
-    $("mapping-name").textContent = file.name + " · " + Object.keys(documentMapping.placeholders).length;
-    $("mapping-name").hidden = false;
+  } catch {
+    throw new Error("fileError");
   }
+  $("document-restore").disabled = !documentFile;
+  $("mapping-name").textContent = file.name + " · " + Object.keys(documentMapping.placeholders).length;
+  $("mapping-name").hidden = false;
+  $("status").textContent = "";
 });
 on("document-scrub", "click", () => runDocument());
 on("document-restore", "click", () => runDocument(true));
@@ -1199,8 +1227,23 @@ on("save-shortcuts", "click", async () => {
     throw error;
   }
 });
+on("name-exceptions", "change", async () => {
+  const field = $("name-exceptions");
+  const nameExceptions = field.value.split("\n").map(s => s.trim()).filter(Boolean);
+  try {
+    await save({ detectors: { ...settings.detectors, nameExceptions } });
+  } catch (error) {
+    field.value = (settings.detectors.nameExceptions || []).join("\n");
+    throw error;
+  }
+});
 on("language", "change", async () => {
-  await save({ language: $("language").value });
+  try {
+    await save({ language: $("language").value });
+  } catch (error) {
+    $("language").value = settings.language;
+    throw error;
+  }
   setLanguage(settings.language);
   translate();
   renderSettings();
@@ -1221,11 +1264,8 @@ on("confirm-yes", "click", async () => {
   await invoke("clear_mappings");
   store = emptyStore();
   clearReview(true);
-  clearDocument();
+  clearDocumentMapping();
   clearRestore();
-  $("document-restore").disabled = $("mapping-name").hidden = true;
-  $("mapping-name").textContent = "";
-  documentMapping = null;
   $("answer").value = "";
   $("restored").textContent = "";
   $("confirmation").close();

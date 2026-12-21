@@ -63,7 +63,7 @@ async function setup(t, provider, reply, options = {}) {
     });
     return { status: res.status, text: await res.text(), headers: res.headers };
   };
-  return { seen, url, send, headers };
+  return { seen, url, send, headers, server };
 }
 
 const fixtures = [
@@ -333,6 +333,62 @@ test("browser origins, host, authentication, route, malformed and unsupported bo
   assert.equal(code, 403);
   assert.equal(seen.length, 0);
 });
+test("a complete upload one byte over the limit reliably receives 413", async (t) => {
+  const { send, server, seen } = await setup(t, "openai", bot("ok"));
+  const exact = JSON.stringify(chatInput(email)).padEnd(512 * 1024);
+  assert.equal((await send(chat, exact)).status, 200);
+  const finished = [];
+  server.prependListener("request", (req, res) => {
+    res.once("finish", () => finished.push(req.complete));
+  });
+  for (let i = 0; i < 16; i++) {
+    const response = await send(chat, exact + " ");
+    assert.equal(response.status, 413);
+    assert.deepEqual(JSON.parse(response.text), {
+      error: { message: "Request too large." },
+    });
+  }
+  assert.deepEqual(finished, Array(16).fill(true));
+  assert.equal(seen.length, 1);
+});
+test(
+  "oversized chunked and stalled uploads receive a bounded 413 response",
+  { timeout: 3500 },
+  async (t) => {
+    const { url, headers, seen } = await setup(t, "openai", bot("ok"));
+    const limit = 512 * 1024;
+    for (const { length, finish } of [
+      { length: limit + 1 },
+      { length: 2 ** 32 },
+      { finish: true },
+      { finish: false },
+    ]) {
+      const options = { method: "POST", headers: { ...headers } };
+      if (length) options.headers["content-length"] = String(length);
+      const response = await new Promise((resolve, reject) => {
+        const client = request(url + chat, options, (res) => {
+          let text = "";
+          res.on("data", (chunk) => (text += chunk));
+          res.on("error", reject);
+          res.on("end", () => resolve({ status: res.statusCode, text }));
+        });
+        t.after(() => client.destroy());
+        client.on("error", reject);
+        // An upload can stall after its headers or after an oversized chunk.
+        if (length) client.flushHeaders();
+        else {
+          client.write(Buffer.alloc(limit + 1));
+          if (finish) client.end();
+        }
+      });
+      assert.equal(response.status, 413);
+      assert.deepEqual(JSON.parse(response.text), {
+        error: { message: "Request too large." },
+      });
+    }
+    assert.equal(seen.length, 0);
+  },
+);
 for (const [provider, path, bad] of [
   [
     "anthropic",

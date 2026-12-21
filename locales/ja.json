@@ -78,6 +78,7 @@
   "newConversation": "新しい会話",
   "skipReview": "警告がない場合はマスク済みのテキストを自動でコピー",
   "autostart": "ログイン時に起動",
+  "autostartError": "ログイン時の起動設定を変更できませんでした。システム設定を確認してください。",
   "language": "言語",
   "automaticLanguage": "システムの言語",
   "shortcutLabel": "ショートカット - キーの組み合わせを押してください",

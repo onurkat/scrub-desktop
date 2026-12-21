@@ -65,6 +65,8 @@ try {
     const invoke = window.__TAURI__.core.invoke;
     window.__TAURI__.core.invoke = async (name, args) => {
       if (name === "save_settings" && qa.shortcutConflict) throw "shortcutConflict";
+      if (name === "save_settings" && qa.autostartError) throw "autostartError";
+      if (qa.reject === name) throw "storageError";
       return invoke(name, args);
     };
   });
@@ -156,6 +158,13 @@ try {
     await click("tab-scrub");
   }
   await click("tab-settings");
+  await p.evaluate(() => { qa.autostartError = true; });
+  await click("autostart");
+  assert.equal(await at("autostart").isChecked(), false);
+  assert.equal(await p.evaluate(() => qa.settings.autostart), false);
+  assert.match(await text("status"), /start at login.*system settings/i);
+  await p.evaluate(() => { qa.autostartError = false; });
+  console.log("PASS Rejected start at login keeps its previous value and explains what to check.");
   const shortcut = await at("scrub-shortcut").inputValue();
   await p.evaluate(() => { qa.shortcutConflict = true; });
   await at("scrub-shortcut").press("Control+Alt+R");
@@ -165,6 +174,33 @@ try {
   await click("tab-settings");
   assert.equal(await at("scrub-shortcut").inputValue(), shortcut);
   console.log("PASS Duplicate dictionary, CSV import, empty clipboard, rejected shortcut.");
+
+  await session();
+  await mask("one@example.org");
+  const firstId = (await mappings()).current;
+  await click("new-conversation");
+  const second = await mask("two@example.org");
+  const secondId = (await mappings()).current;
+  assert.notEqual(firstId, secondId);
+  await click("tab-restore");
+  await fill("answer", second);
+  await click("restore-run");
+  await p.evaluate(() => { qa.reject = "set_mappings"; });
+  await at("recent").selectOption(firstId);
+  assert.match(await text("status"), /Could not save local data/);
+  assert.equal(await at("recent").inputValue(), secondId);
+  assert.equal(await text("restored"), "");
+  assert(await at("copy-restored").isHidden());
+  await p.evaluate(() => { qa.reject = "save_settings"; });
+  await click("tab-settings");
+  await p.locator("summary[data-i18n=detectionOptions]").click();
+  await fill("name-exceptions", "Test Example");
+  await at("name-exceptions").press("Tab");
+  assert.equal(await at("name-exceptions").inputValue(), "");
+  await at("language").selectOption("tr");
+  assert.equal(await at("language").inputValue(), "en");
+  assert.match(await text("status"), /Could not save local data/);
+  console.log("PASS Rejected conversation, exception and language changes leave the saved choices visible.");
 
   await session();
   await mask("unrelated@example.org");

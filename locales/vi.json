@@ -78,6 +78,7 @@
   "newConversation": "Cuộc trò chuyện mới",
   "skipReview": "Tự động sao chép văn bản đã che nếu không có cảnh báo",
   "autostart": "Khởi động khi đăng nhập",
+  "autostartError": "Không thể thay đổi cài đặt khởi động khi đăng nhập. Hãy kiểm tra cài đặt hệ thống.",
   "language": "Ngôn ngữ",
   "automaticLanguage": "Ngôn ngữ hệ thống",
   "shortcutLabel": "Phím tắt - nhấn tổ hợp phím",

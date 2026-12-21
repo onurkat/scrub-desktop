@@ -7,6 +7,7 @@ import {
   writeFile,
   rm,
   readdir,
+  symlink,
 } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -67,6 +68,35 @@ for (const [target, dir, event] of [
         // null event is invalid too; never silently replace settings.
         assert.throws(() => mergeHooks({ hooks }, target, true));
       }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  test(`${target}: preserve invalid UTF-8 settings on install and removal`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "scrub-hook-encoding-"));
+    try {
+      await mkdir(join(root, dir));
+      const file = join(root, dir, "settings.json");
+      const call = (action) =>
+        spawnSync(process.execPath, [cli, "hook", action, target, "--project"], {
+          cwd: root,
+          encoding: "utf8",
+        });
+      const settings = { profile: "Café-private" };
+      const installed = mergeHooks(settings, target, true);
+      for (const action of ["install", "uninstall"]) {
+        const value = action === "install" ? settings : installed;
+        const original = Buffer.from(JSON.stringify(value), "latin1");
+        await writeFile(file, original);
+        const result = call(action);
+        assert.equal(result.status, 2);
+        assert.equal(result.stdout, "");
+        assert.ok(!result.stderr.includes("private"));
+        assert.deepEqual(await readFile(file), original);
+      }
+      await writeFile(file, "\uFEFF" + JSON.stringify(settings));
+      assert.equal(call("install").status, 0);
+      assert.deepEqual(JSON.parse(await readFile(file, "utf8")), installed);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -228,7 +258,9 @@ test("hook check detects missing installation, missing binary and an outdated ha
   delete settings.hooks.UserPromptSubmit[0].hooks[0].onFailure;
   await writeFile(file, JSON.stringify(settings));
   assert.equal(call("check", "claude-code").status, 2);
-  assert.equal(call("install", "claude-code").status, 0);
+  const upgrade = call("install", "claude-code");
+  assert.equal(upgrade.status, 0);
+  assert.match(upgrade.stdout.toString(), /already installed/);
   assert.equal(
     JSON.parse(await readFile(file, "utf8")).hooks.UserPromptSubmit[0].hooks[0]
       .onFailure,
@@ -249,6 +281,7 @@ test("checking a disabled scope reports the problem without re-enabling hooks", 
       spawnSync(process.execPath, [cli, "hook", action, target], {
         cwd: root,
         encoding: "utf8",
+        env: { ...process.env, HOME: root, USERPROFILE: root },
       });
     assert.equal(call("install").status, 0);
     const installed = await readFile(file, "utf8");
@@ -258,6 +291,73 @@ test("checking a disabled scope reports the problem without re-enabling hooks", 
     assert.equal(await readFile(file, "utf8"), installed);
   }
 });
+
+for (const scope of ["--project", "--user"]) {
+  test(`Gemini checks disabled commands and names in both scopes (${scope})`, async (t) => {
+    const home = await mkdtemp(join(tmpdir(), "scrub-gemini-"));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const project = join(home, "project");
+    const file = (dir) => join(dir, ".gemini", "settings.json");
+    for (const dir of [home, project])
+      await mkdir(join(dir, ".gemini"), { recursive: true });
+    const user = scope === "--user";
+    const check = () =>
+      spawnSync(process.execPath, [cli, "hook", "check", "gemini", scope], {
+        cwd: project,
+        encoding: "utf8",
+        env: {
+          PATH:
+            process.platform === "win32" ? home : home + ":" + process.env.PATH,
+          HOME: home,
+          USERPROFILE: home,
+          SCRUB_DATA_DIR: home,
+        },
+      });
+    if (process.platform !== "win32") await symlink(cli, join(home, "scrub"));
+    const selected = mergeHooks({}, "gemini", true);
+    const handler = selected.hooks.BeforeAgent[0].hooks[0];
+    const other = {};
+    const projectSettings = user ? other : selected;
+    const userSettings = user ? selected : other;
+    async function verify(status, message) {
+      const entries = [
+        [file(home), JSON.stringify(userSettings)],
+        [file(project), JSON.stringify(projectSettings)],
+      ];
+      for (const [path, value] of entries) await writeFile(path, value);
+      const result = check();
+      assert.equal(result.status, status, result.stderr);
+      if (message) assert.match(result.stderr, message);
+      assert.ok(!result.stderr.includes("private-name"));
+      for (const [path, value] of entries)
+        assert.equal(await readFile(path, "utf8"), value);
+    }
+    selected.hooksConfig = { disabled: [handler.command] };
+    await verify(2, /disabled/);
+    handler.name = "private-name";
+    other.hooksConfig = { disabled: [handler.name] };
+    await verify(2, /disabled/);
+    selected.hooksConfig = { disabled: [handler.name] };
+    other.hooksConfig = { disabled: ["unrelated"] };
+    await verify(2, /disabled/);
+    userSettings.hooksConfig = { enabled: true };
+    projectSettings.hooksConfig = { enabled: false };
+    await verify(2, /disabled/);
+    other.hooksConfig = { disabled: "private-name" };
+    await verify(2, /settings/);
+    if (process.platform !== "win32") {
+      userSettings.hooksConfig = {
+        enabled: false,
+        disabled: [handler.command],
+      };
+      projectSettings.hooksConfig = { enabled: true };
+      await verify(0);
+      selected.hooks.BeforeAgent[0].hooks.push({ ...handler, name: "active" });
+      projectSettings.hooksConfig.disabled = [handler.name];
+      await verify(0);
+    }
+  });
+}
 
 test("user scope is isolated from project scope and uninstall is idempotent", async () => {
   const root = await mkdtemp(resolve(".artifacts/hook-home-"));

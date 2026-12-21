@@ -8,6 +8,13 @@ const server = await serve(),
 try {
   const page = await b.newPage();
   await bridge(page);
+  await page.addInitScript(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async (name, args) => {
+      if (name === "choose_file" && qa.readError) throw "fileError";
+      return invoke(name, args);
+    };
+  });
   await page.goto(server.url);
   await page.waitForFunction(() => qa.action);
   const source = Array.from(await readFile("test/fixtures/contract.docx"));
@@ -63,6 +70,42 @@ try {
       "",
     );
   assert.equal(text(restored), text(source));
+  const choose = async (kind, file, readError = false) => {
+    await page.evaluate(({ file, readError }) => {
+      qa.file = file;
+      qa.readError = readError;
+    }, { file, readError });
+    await page.locator("#choose-" + kind).click();
+  };
+  const encode = value => Array.from(new TextEncoder().encode(value));
+  const valid = { name: "valid.json", bytes: encode(JSON.stringify({
+    version: 1,
+    placeholders: { "[EMAIL_1]": { category: "EMAIL", value: "sample@example.org" } },
+  })) };
+  const invalid = { name: "invalid.json", bytes: [...valid.bytes] };
+  invalid.bytes[invalid.bytes.indexOf("@".charCodeAt(0))] = 0xff;
+  await choose("document", { name: "label.txt", bytes: encode("[EMAIL_1]") });
+  for (const [kind, file, readError] of [
+    ["mapping", invalid, false],
+    ["mapping", { name: "broken.json", bytes: encode("{") }, false],
+    ["mapping", null, true],
+    ["document", null, true],
+  ]) {
+    await choose("mapping", valid);
+    await page.locator("#document-restore").click();
+    await choose(kind, null);
+    assert.equal(await page.locator("#document-preview").textContent(), "sample@example.org");
+    assert(await page.locator("#document-save").isVisible());
+    await choose(kind, file, readError);
+    assert(await page.locator("#document-restore").isDisabled());
+    assert(await page.locator("#document-save").isHidden());
+    assert(await page.locator("#mapping-save").isHidden());
+    assert.equal(await page.locator("#document-preview").textContent(), "");
+    assert.equal(await page.locator("#" + kind + "-name").textContent(), "");
+    assert.match(await page.locator("#status").textContent(), /Could not read or save/);
+  }
+  await choose("document", { name: "processed.docx", bytes: processed });
+  console.log("Failed file reads, malformed JSON and invalid UTF-8 clear stale results. Cancel preserves them.");
   const [firstLabel] = Object.keys(exported.placeholders);
   const incomplete = { ...exported, placeholders: { ...exported.placeholders } };
   delete incomplete.placeholders[firstLabel];
@@ -89,6 +132,19 @@ try {
   assert.equal(await page.locator("#document-preview").textContent(), "");
   assert.equal(await page.evaluate(() => qa.saved), undefined);
   console.log("Partial DOCX and malformed text labels stop preview and save.");
+  const drop = files => page.locator("#drop-zone").drop({ files });
+  const note = { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("note@example.org") };
+  await drop(note);
+  await page.locator("#document-scrub").click();
+  assert.match(await page.locator("#output").textContent(), /EMAIL_1/);
+  await drop([note, { ...note, name: "other.txt" }]);
+  assert.match(await page.locator("#status").textContent(), /Could not read or save/);
+  assert.equal(await page.locator("#document-name").textContent(), "");
+  assert(await page.locator("#review").isHidden());
+  assert(await page.locator("#document-scrub").isDisabled());
+  assert(await page.locator("#document-restore").isDisabled());
+  assert(await page.locator("#copy").isDisabled());
+  console.log("Invalid multi-file drop clears the previous draft and save action.");
   await page.locator("#tab-dictionary").click();
   await page.evaluate(() => {
     qa.file = {

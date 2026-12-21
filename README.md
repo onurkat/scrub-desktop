@@ -2,7 +2,7 @@
 
 Scrub replaces private details with reversible placeholders before you paste text into an AI chat. Copy the answer and restore the original details locally, or use the same engine from your terminal.
 
-**Version 1.2.0** adds an optional [local API proxy](#local-api-proxy), hook checks and updated detectors. Run `scrub doctor` to try the proxy locally without an API key.
+**Version 1.2.1** fixes document selection and mapping saves, checks for disabled Gemini hooks and prevents CLI output files from overwriting inputs or Scrub settings. Run `scrub doctor` to try the [local API proxy](#local-api-proxy) without an API key.
 
 ![Reviewing sensitive details](qa/screens/en-scrub-light.png)
 
@@ -44,7 +44,7 @@ Inspect the script first:
 curl -fsSLO https://www.onurkat.com/scrub/install.sh && less install.sh && sh install.sh
 ```
 
-The installer downloads GitHub release assets and verifies SHA256SUMS before installing. It pins version 1.2.0 by default; pass `--version X.Y.Z` or explicitly `--version latest`. `--dry-run` prints the plan, `--with-claude-code` installs the user prompt hook, and `--uninstall` removes managed files while retaining your settings and mappings. `--system` uses apt on Debian/Ubuntu, or /Applications on macOS. Default installs use ~/.local on Linux and ~/Applications on macOS; add ~/.local/bin to PATH if prompted. macOS binaries are ad-hoc signed, not notarized. Windows CLI options use PowerShell spelling (`-Version`, `-DryRun`, `-WithClaudeCode`, `-Uninstall`).
+The installer downloads GitHub release assets and verifies SHA256SUMS before installing. It pins version 1.2.1 by default; pass `--version X.Y.Z` or explicitly `--version latest`. `--dry-run` prints the plan, `--with-claude-code` installs the user prompt hook, and `--uninstall` removes managed files while retaining your settings and mappings. `--system` uses apt on Debian/Ubuntu, or /Applications on macOS. Default installs use ~/.local on Linux and ~/Applications on macOS; add ~/.local/bin to PATH if prompted. macOS binaries are ad-hoc signed, not notarized. Windows CLI options use PowerShell spelling (`-Version`, `-DryRun`, `-WithClaudeCode`, `-Uninstall`).
 
 ### Other ways to install
 
@@ -103,7 +103,7 @@ Install the local npm package without publishing:
 
 ```sh
 npm pack
-npm install --global ./onurkat-scrub-1.2.0.tgz
+npm install --global ./onurkat-scrub-1.2.1.tgz
 ```
 
 Scrub a prompt before passing it to a terminal agent (the final `claude` command, not Scrub, sends the scrubbed text):
@@ -253,10 +253,17 @@ Restart the host CLI and confirm the hook is enabled/trusted. Existing host
 settings that disable hooks are preserved. Repeated installation is idempotent.
 Reinstalling updates existing Scrub commands to request blocking on failure in
 [Claude Code 2.1.295 or later](https://code.claude.com/docs/en/hooks).
-`hook check` inspects the selected file and invokes the command on PATH with
-an empty prompt and a synthetic email. Confirm trust, active settings and
-actual blocking inside each host. Other scopes or host options can disable
-hooks. A blocked prompt can appear in the host's output with exit status 0.
+`hook check` verifies installation in the selected file and invokes the command
+on PATH with an empty prompt and a synthetic email. For Gemini, run it from the
+trusted project directory. It checks `hooksConfig.enabled` and the disabled hook
+names or commands in both the home and current project settings. It preserves
+your choices. Check trust and actual blocking in the host as well, especially
+with managed settings or a custom Gemini home. A blocked prompt can appear in
+the host's output with exit status 0.
+
+Gemini CLI 0.74.1 uses `streamGenerateContent`. Use the BeforeAgent hook for
+this client. The Gemini proxy accepts JSON `generateContent` requests and
+rejects streaming requests locally.
 Use `scrub hook uninstall claude-code [--project|--user]` or
 `scrub hook uninstall gemini [--project|--user]` in the same scope to remove only
 Scrub's command handler.

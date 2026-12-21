@@ -57,7 +57,7 @@ export async function bridge(page) {
               return {
                 settings: q.settings,
                 mappings: q.store,
-                version: "1.2.0",
+                version: "1.2.1",
                 wayland: false,
               };
             case "frontend_ready":

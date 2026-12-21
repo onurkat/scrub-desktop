@@ -79,6 +79,7 @@
   "newConversation": "New conversation",
   "skipReview": "Automatically copy only the masked output when no warnings apply.",
   "autostart": "Start at login",
+  "autostartError": "Could not change the “Start at login” setting. Check your system settings.",
   "language": "Language",
   "automaticLanguage": "System language",
   "shortcutLabel": "Press a key combination to record it.",

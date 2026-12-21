@@ -5,18 +5,20 @@ import { proxyMain } from "./proxy.js";
 import { runMain } from "./run.js";
 import { doctorMain } from "./doctor.js";
 import { docxWarnings } from "./docx-warnings.js";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readFile, realpath } from "node:fs/promises";
+import { basename, dirname, join, sep } from "node:path";
 import { scrub } from "../engine/scrub.js";
 import { restoreDetailed, validateMapping } from "../engine/restore.js";
 import { finalizeCSV, restoreCSV } from "../engine/csv.js";
 import { restoreDocx } from "../engine/docx.js";
 import { importDictionary } from "../engine/dictionary.js";
 import {
-  atomicPrivate,
+  dataDir,
   lastMapping,
+  readUtf8,
   saveMapping,
   sharedDictionary,
+  writePrivateFiles,
 } from "./store.js";
 const usage = `Usage: scrub [FILE|-] [--out FILE] [--dictionary CSV] [--policy JSON]
              [--language CODE] [--save-anyway]
@@ -40,9 +42,40 @@ class Failure extends Error {
 }
 async function jsonFile(path, label) {
   try {
-    return JSON.parse(await readFile(path, "utf8"));
+    return JSON.parse(await readUtf8(path));
   } catch {
     throw new Failure("Cannot read valid " + label + " JSON.");
+  }
+}
+// Resolve existing parents too: two new files can alias through a linked folder.
+async function pathKey(path) {
+  const parts = [];
+  for (;;) {
+    try {
+      const full = join(await realpath(path), ...parts);
+      return process.platform === "darwin" || process.platform === "win32"
+        ? full.normalize("NFC").toLowerCase()
+        : full;
+    } catch (error) {
+      if (error.code !== "ENOENT" || path === dirname(path)) throw error;
+      parts.unshift(basename(path));
+      path = dirname(path);
+    }
+  }
+}
+async function checkPaths(inputs, outputs, keep) {
+  if (!outputs.length && !keep) return;
+  const reserved = ["mappings.json", "settings.json", "mappings.lock"];
+  const store = await Promise.all(reserved.map((name) => pathKey(join(dataDir(), name))));
+  const blocked = await Promise.all(inputs.map(pathKey));
+  if (keep && blocked.includes(store[0]))
+    throw new Failure("Cannot overwrite the input with the shared mapping store.", 1);
+  blocked.push(...store);
+  for (const file of outputs) {
+    const out = await pathKey(file);
+    if (blocked.some((p) => p === out || out.startsWith(p + sep) || p.startsWith(out + sep)))
+      throw new Failure("Use separate files for inputs, outputs and Scrub settings or mappings.", 1);
+    blocked.push(out);
   }
 }
 async function main() {
@@ -67,7 +100,7 @@ async function main() {
     return;
   }
   if (args.includes("--version")) {
-    console.log("1.2.0");
+    console.log("1.2.1");
     return;
   }
   const restoring = args[0] === "restore";
@@ -125,23 +158,15 @@ async function main() {
   const docx = /\.docx$/i.test(input || "");
   if (docx && (!opts["--out"] || opts["--json"]))
     throw new Failure("DOCX requires --out and does not support --json.", 1);
-  const outputs = [opts["--out"], !restoring && opts["--mapping"]]
-    .filter(Boolean)
-    .map((p) => resolve(p));
+  const outputs = [opts["--out"], !restoring && opts["--mapping"]].filter(Boolean);
   const inputs = [
     input && input !== "-" ? input : null,
     opts["--policy"],
     opts["--dictionary"],
     opts["--continue"],
     restoring && opts["--mapping"],
-  ]
-    .filter(Boolean)
-    .map((p) => resolve(p));
-  if (
-    new Set(outputs).size !== outputs.length ||
-    outputs.some((p) => inputs.includes(p))
-  )
-    throw new Failure("Output paths must be distinct from all input paths.", 1);
+  ].filter(Boolean);
+  await checkPaths(inputs, outputs, opts["--keep"]);
   let bytes;
   try {
     if (input && input !== "-") bytes = await readFile(input);
@@ -206,7 +231,7 @@ async function main() {
     if (opts["--dictionary"])
       try {
         policy.dictionary = importDictionary(
-          await readFile(opts["--dictionary"], "utf8"),
+          await readUtf8(opts["--dictionary"]),
         );
       } catch {
         throw new Failure("Cannot read a valid dictionary CSV.");
@@ -261,18 +286,6 @@ async function main() {
       if (!opts["--save-anyway"])
         throw new Failure(translate("saveAnyway") + ": --save-anyway", 1);
     }
-    if (opts["--keep"]) {
-      try {
-        await saveMapping(result.mapping);
-      } catch {
-        throw new Failure("Cannot save this conversation. Check the current mapping and retry.");
-      }
-    }
-    if (opts["--mapping"])
-      await atomicPrivate(
-        opts["--mapping"],
-        JSON.stringify(result.mapping, null, 2) + "\n",
-      );
   }
   const output = opts["--json"]
     ? JSON.stringify({
@@ -281,8 +294,18 @@ async function main() {
         unknown: result.unknown,
       }) + "\n"
     : result.output;
-  if (opts["--out"]) await atomicPrivate(opts["--out"], output);
-  else process.stdout.write(output);
+  const files = [];
+  if (opts["--out"]) files.push([opts["--out"], output]);
+  if (!restoring && opts["--mapping"])
+    files.push([opts["--mapping"], JSON.stringify(result.mapping, null, 2) + "\n"]);
+  if (opts["--keep"]) {
+    try {
+      await saveMapping(result.mapping, files);
+    } catch {
+      throw new Failure("Cannot save this conversation. Check output paths and the current mapping.");
+    }
+  } else if (files.length) await writePrivateFiles(files);
+  if (!opts["--out"]) process.stdout.write(output);
   if (opts["--report"] && result.report)
     process.stderr.write(
       JSON.stringify(result.report.categories || result.report.counts || {}) +

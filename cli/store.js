@@ -2,11 +2,13 @@ import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import {
   mkdir,
+  link,
+  lstat,
   readFile,
-  writeFile,
+  open,
   rename,
-  chmod,
   rm,
+  rmdir,
 } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 export function dataDir() {
@@ -22,10 +24,13 @@ export function dataDir() {
     )
   );
 }
+export async function readUtf8(file) {
+  return new TextDecoder("utf-8", { fatal: true }).decode(await readFile(file));
+}
 export async function sharedDictionary() {
   try {
     const settings = JSON.parse(
-      await readFile(join(dataDir(), "settings.json"), "utf8"),
+      await readUtf8(join(dataDir(), "settings.json")),
     );
     if (!settings || typeof settings !== "object" || Array.isArray(settings))
       throw Error("Invalid settings");
@@ -41,20 +46,54 @@ export async function sharedDictionary() {
   }
 }
 export async function atomicPrivate(file, data) {
-  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  const temp = file + "." + randomUUID() + ".tmp";
+  await writePrivateFiles([[file, data]]);
+}
+// Stage every write before replacing any file. Keep previous versions until
+// the last rename succeeds, so a failed export cannot discard a working map.
+export async function writePrivateFiles(files) {
+  const staged = [];
+  let complete = false;
   try {
-    await writeFile(temp, data, { mode: 0o600, flag: "wx" });
-    await rename(temp, file);
-    if (process.platform !== "win32") await chmod(file, 0o600);
+    for (const [file, data] of files) {
+      const existing = await lstat(file).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (existing && !existing.isFile()) throw Error("Expected a regular file");
+      await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+      const temp = file + "." + randomUUID() + ".tmp";
+      const item = { file, temp };
+      const handle = await open(temp, "wx", 0o600);
+      staged.push(item);
+      try {
+        await handle.writeFile(data);
+        if (process.platform !== "win32") await handle.chmod(0o600);
+      } finally {
+        await handle.close();
+      }
+      if (existing && staged.length < files.length) {
+        await link(file, temp + ".previous");
+        item.previous = temp + ".previous";
+      }
+    }
+    for (const item of staged) {
+      await rename(item.temp, item.file);
+      item.written = true;
+    }
+    complete = true;
   } finally {
-    await rm(temp, { force: true });
+    for (const item of staged.reverse()) {
+      if (!item.written) await rm(item.temp, { force: true });
+      if (!complete && item.written) {
+        if (item.previous) await rename(item.previous, item.file);
+        else await rm(item.file, { force: true });
+      } else if (item.previous) await rm(item.previous, { force: true });
+    }
   }
 }
 export async function loadStore() {
   try {
     const s = JSON.parse(
-      await readFile(join(dataDir(), "mappings.json"), "utf8"),
+      await readUtf8(join(dataDir(), "mappings.json")),
     );
     if (s.version !== 1 || !Array.isArray(s.recent))
       throw Error("Invalid mapping store");
@@ -64,13 +103,8 @@ export async function loadStore() {
     throw Error("Cannot read mapping store");
   }
 }
-export async function lastMapping() {
-  const s = await loadStore();
-  return (
-    s.recent.find((r) => r.id === s.current)?.mapping || s.recent[0]?.mapping
-  );
-}
-export async function saveMapping(mapping) {
+// The desktop can roll back a pending mapping before it releases this lock.
+async function withMappingLock(action) {
   const dir = dataDir();
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const lock = join(dir, "mappings.lock");
@@ -87,8 +121,19 @@ export async function saveMapping(mapping) {
   }
   if (!held) throw Error("Mapping store is busy");
   try {
-    const s = await loadStore(),
-      id = randomUUID();
+    return await action(await loadStore(), dir);
+  } finally {
+    await rmdir(lock);
+  }
+}
+export async function lastMapping() {
+  return withMappingLock(
+    (s) => s.recent.find((r) => r.id === s.current)?.mapping || s.recent[0]?.mapping,
+  );
+}
+export async function saveMapping(mapping, files = []) {
+  return withMappingLock(async (s, dir) => {
+    const id = randomUUID();
     // Two clients may have continued the same mapping before this lock.
     if (mapping.scope) {
       for (const row of s.recent) {
@@ -105,8 +150,6 @@ export async function saveMapping(mapping) {
       { id, time: new Date().toISOString(), mapping },
       ...s.recent,
     ].slice(0, 10);
-    await atomicPrivate(join(dir, "mappings.json"), JSON.stringify(s) + "\n");
-  } finally {
-    await rm(lock, { recursive: true, force: true });
-  }
+    await writePrivateFiles([...files, [join(dir, "mappings.json"), JSON.stringify(s) + "\n"]]);
+  });
 }

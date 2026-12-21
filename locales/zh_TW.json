@@ -78,6 +78,7 @@
   "newConversation": "新增對話",
   "skipReview": "沒有警告時自動複製已遮蔽的文字",
   "autostart": "登入時啟動",
+  "autostartError": "無法變更登入時自動啟動的設定。請檢查系統設定。",
   "language": "語言",
   "automaticLanguage": "系統語言",
   "shortcutLabel": "快捷鍵 - 按下組合鍵以記錄",

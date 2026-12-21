@@ -78,6 +78,7 @@
   "newConversation": "Ny samtale",
   "skipReview": "Kopier maskert tekst automatisk når det ikke er noen advarsler",
   "autostart": "Start ved innlogging",
+  "autostartError": "Kunne ikke endre innstillingen for start ved innlogging. Sjekk systeminnstillingene.",
   "language": "Språk",
   "automaticLanguage": "Systemspråk",
   "shortcutLabel": "Hurtigtaster - trykk en tastekombinasjon",

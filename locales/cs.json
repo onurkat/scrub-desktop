@@ -78,6 +78,7 @@
   "newConversation": "Nová konverzace",
   "skipReview": "Automaticky kopírovat maskovaný text, pokud nejsou žádná upozornění",
   "autostart": "Spustit při přihlášení",
+  "autostartError": "Nastavení spouštění při přihlášení se nepodařilo změnit. Zkontrolujte nastavení systému.",
   "language": "Jazyk",
   "automaticLanguage": "Jazyk systému",
   "shortcutLabel": "Klávesové zkratky - stiskněte kombinaci",

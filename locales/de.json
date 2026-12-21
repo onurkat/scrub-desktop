@@ -78,6 +78,7 @@
   "newConversation": "Neue Unterhaltung",
   "skipReview": "Maskierten Text automatisch kopieren, wenn keine Warnungen vorliegen",
   "autostart": "Bei Anmeldung starten",
+  "autostartError": "Der automatische Start bei der Anmeldung konnte nicht geändert werden. Prüfen Sie die Systemeinstellungen.",
   "language": "Sprache",
   "automaticLanguage": "Systemsprache",
   "shortcutLabel": "Tastenkürzel - Tastenkombination drücken",

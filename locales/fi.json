@@ -78,6 +78,7 @@
   "newConversation": "Uusi keskustelu",
   "skipReview": "Kopioi peitetty teksti automaattisesti, jos varoituksia ei ole",
   "autostart": "Käynnistä kirjautuessa",
+  "autostartError": "Automaattista käynnistystä kirjautumisen yhteydessä ei voitu muuttaa. Tarkista järjestelmäasetukset.",
   "language": "Kieli",
   "automaticLanguage": "Järjestelmän kieli",
   "shortcutLabel": "Pikanäppäimet - paina näppäinyhdistelmää",

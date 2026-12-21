@@ -78,6 +78,7 @@
   "newConversation": "Ny samtale",
   "skipReview": "Kopiér automatisk maskeret tekst, når der ikke er advarsler",
   "autostart": "Start ved login",
+  "autostartError": "Kunne ikke ændre indstillingen for start ved login. Kontrollér systemindstillingerne.",
   "language": "Sprog",
   "automaticLanguage": "Systemsprog",
   "shortcutLabel": "Tastaturgenveje - tryk en tastekombination",

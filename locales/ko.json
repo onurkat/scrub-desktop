@@ -78,6 +78,7 @@
   "newConversation": "새 대화",
   "skipReview": "경고가 없으면 마스킹한 텍스트를 자동으로 복사",
   "autostart": "로그인 시 시작",
+  "autostartError": "로그인 시 자동 시작 설정을 변경할 수 없습니다. 시스템 설정을 확인하세요.",
   "language": "언어",
   "automaticLanguage": "시스템 언어",
   "shortcutLabel": "단축키 - 키 조합을 누르세요",

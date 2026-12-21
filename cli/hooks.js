@@ -1,10 +1,10 @@
-import { open, readFile, realpath } from "node:fs/promises";
+import { open, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { scrubText } from "../engine/scrub.js";
-import { atomicPrivate, sharedDictionary } from "./store.js";
+import { atomicPrivate, readUtf8, sharedDictionary } from "./store.js";
 
 const targets = {
   "claude-code": { dir: ".claude", event: "UserPromptSubmit" },
@@ -170,28 +170,63 @@ async function run(target) {
   }
 }
 
-function checkHook(settings, target) {
-  if (
-    (target === "claude-code" && settings?.disableAllHooks === true) ||
-    (target === "gemini" && settings?.hooksConfig?.enabled === false)
-  ) {
+async function readSettings(file) {
+  try {
+    const settings = JSON.parse(await readUtf8(file));
+    if (!object(settings)) throw Error("Invalid settings");
+    return settings;
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    throw error;
+  }
+}
+
+// Gemini combines both disabled lists. In a trusted project the workspace
+// switch takes precedence, while a named hook uses its name as the identifier.
+function geminiOptions(user, project) {
+  const disabled = new Set();
+  let enabled = true;
+  for (const config of [user.hooksConfig, project.hooksConfig]) {
+    if (config === undefined) continue;
+    if (!object(config)) throw Error("Invalid hook settings");
+    if (config.enabled !== undefined) {
+      if (typeof config.enabled !== "boolean")
+        throw Error("Invalid hook switch");
+      enabled = config.enabled;
+    }
+    if (config.disabled === undefined) continue;
+    if (!Array.isArray(config.disabled)) throw Error("Invalid disabled hooks");
+    for (const name of config.disabled) {
+      if (typeof name !== "string") throw Error("Invalid hook name");
+      disabled.add(name);
+    }
+  }
+  return { enabled, disabled };
+}
+
+function checkHook(settings, target, gemini) {
+  const groups = settings.hooks?.[targets[target].event];
+  const handlers = Array.isArray(groups)
+    ? groups.flatMap((g) =>
+        Array.isArray(g?.hooks) ? g.hooks.filter((h) => ours(h, target)) : [],
+      )
+    : [];
+  const disabled =
+    target === "gemini"
+      ? !gemini.enabled ||
+        (handlers.length > 0 &&
+          handlers.every((h) => gemini.disabled.has(h.name || h.command)))
+      : settings.disableAllHooks === true;
+  if (disabled) {
     process.stderr.write(
-      "Hooks are disabled in this settings file. Check the host CLI settings.\n",
+      "The Scrub hook is disabled. Check user and project hook settings.\n",
     );
     return 2;
   }
-  const groups = settings?.hooks?.[targets[target].event];
   if (
-    !Array.isArray(groups) ||
-    !groups.some(
-      (g) =>
-        Array.isArray(g?.hooks) &&
-        g.hooks.some(
-          (h) =>
-            ours(h, target) &&
-            (target !== "claude-code" || (h.onFailure === "block" && !h.async)),
-        ),
-    )
+    !handlers.length ||
+    (target === "claude-code" &&
+      !handlers.some((h) => h.onFailure === "block" && !h.async))
   ) {
     process.stderr.write(
       "Scrub hook missing or out of date. Install it again in this scope.\n",
@@ -243,29 +278,41 @@ export async function hookMain(args) {
   }
   if (action === "run") return run(target);
   try {
-    const file = join(
-      flags[0] === "--user" ? homedir() : process.cwd(),
-      targets[target].dir,
-      "settings.json",
-    );
-    let settings = {};
-    try {
-      settings = JSON.parse(await readFile(file, "utf8"));
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+    const userScope = flags[0] === "--user";
+    const fileAt = (dir) => join(dir, targets[target].dir, "settings.json");
+    const file = fileAt(userScope ? homedir() : process.cwd());
+    const settings = await readSettings(file);
+    if (action === "check" && target === "gemini") {
+      const otherFile = fileAt(userScope ? process.cwd() : homedir());
+      const other = file === otherFile ? {} : await readSettings(otherFile);
+      const options = userScope
+        ? geminiOptions(settings, other)
+        : geminiOptions(other, settings);
+      return checkHook(settings, target, options);
     }
     if (action === "check") return checkHook(settings, target);
     const next = mergeHooks(settings, target, action === "install");
     const changed = JSON.stringify(next) !== JSON.stringify(settings);
+    const existing = settings.hooks?.[targets[target].event]?.some((group) =>
+      group.hooks.some((h) => ours(h, target)),
+    );
+    // Installers use this distinction to avoid removing a pre-existing hook.
+    let result = "removed";
+    if (action === "install") {
+      result = existing ? "already installed" : "installed";
+      if (existing && changed) result += ", updated";
+    }
     if (changed)
       await atomicPrivate(file, JSON.stringify(next, null, 2) + "\n");
     process.stdout.write(
-      `Scrub hook ${action === "install" ? (changed ? "installed" : "already installed") : "removed"} (${flags[0] === "--user" ? "user" : "project"}).\n`,
+      `Scrub hook ${result} (${userScope ? "user" : "project"}).\n`,
     );
     return 0;
   } catch {
     process.stderr.write(
-      "Cannot update hook settings. Check valid JSON and file permissions; existing settings were not replaced.\n",
+      action === "check"
+        ? "Cannot verify hook settings. Check the JSON and file permissions.\n"
+        : "Cannot update hook settings. Check valid JSON and file permissions; existing settings were not replaced.\n",
     );
     return 2;
   }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   mkdtemp,
   readFile,
@@ -8,6 +8,8 @@ import {
   mkdir,
   writeFile,
   readdir,
+  rmdir,
+  symlink,
 } from "node:fs/promises";
 import { resolve } from "node:path";
 await mkdir(".artifacts", { recursive: true });
@@ -125,6 +127,43 @@ test("private shared store is opt-in and interoperable", async () => {
   if (process.platform !== "win32")
     assert.equal((await stat(dir + "/mappings.json")).mode & 0o777, 0o600);
 });
+test("restore waits for an in-progress desktop write and reads only the final mapping", async () => {
+  const dir = resolve(await mkdtemp(".artifacts/cli-wait-"));
+  const env = { SCRUB_DATA_DIR: dir };
+  const label = run(["--keep"], "stable@example.org", env).stdout;
+  const path = dir + "/mappings.json";
+  const saved = await readFile(path, "utf8");
+  const lock = dir + "/mappings.lock";
+  await mkdir(lock);
+  await writeFile(path, saved.replace("stable@example.org", "temporary@example.org"));
+  const child = spawn(process.execPath, ["cli/scrub.js", "restore", "--last"], {
+    env: { ...process.env, ...env },
+    timeout: 5000,
+  });
+  let out = "";
+  child.stdout.on("data", (chunk) => (out += chunk));
+  const done = new Promise((resolve, reject) =>
+    child.once("error", reject).once("close", resolve),
+  );
+  child.stdin.end(label);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await writeFile(path, saved);
+  await rmdir(lock);
+  assert.equal(await done, 0);
+  assert.equal(out, "stable@example.org");
+});
+test("restore leaves a persistent lock and its contents alone", async () => {
+  const dir = resolve(await mkdtemp(".artifacts/cli-locked-"));
+  const env = { SCRUB_DATA_DIR: dir };
+  const label = run(["--keep"], "temporary@example.org", env).stdout;
+  const lock = dir + "/mappings.lock";
+  await mkdir(lock);
+  const result = run(["restore", "--last"], label, env);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert(!result.stderr.includes("temporary@example.org"));
+  assert.deepEqual(await readdir(lock), []);
+});
 test("stale continuations cannot bind the same shared label to two people", async () => {
   const dir = resolve(await mkdtemp(".artifacts/store-"));
   const env = { SCRUB_DATA_DIR: dir }, file = dir + "/base.json";
@@ -161,6 +200,108 @@ test("usage/input errors never echo originals and do not overwrite inputs", asyn
   assert.equal(r.status, 2);
   assert(!r.stderr.includes("private-canary"));
   assert.equal(run(["--unknown"]).status, 1);
+});
+test("outputs cannot replace shared state, including through a linked directory", async () => {
+  const dir = resolve(await mkdtemp(".artifacts/cli-paths-"));
+  const store = dir + "/data";
+  const env = { SCRUB_DATA_DIR: store };
+  const original = run(["--keep"], "a@example.org", env);
+  assert.equal(original.status, 0);
+  const before = await readFile(store + "/mappings.json");
+  await writeFile(store + "/settings.json", "{}");
+  await symlink(store, dir + "/linked", "junction");
+  for (const args of [
+    ["--keep", "--out", store + "/mappings.json"],
+    ["--mapping", store + "/settings.json"],
+    ["--out", store + "/mappings.lock"],
+    ["--out", dir + "/linked/mappings.lock/hidden.txt"],
+    ["--keep", store + "/mappings.json"],
+    ["restore", "--last", "--out", dir + "/linked/settings.json"],
+    ["--out", store + "/new/out", "--mapping", dir + "/linked/new/out"],
+    ["--out", store + "/new", "--mapping", store + "/new/map"],
+  ]) {
+    const r = run(args, "b@example.org", env);
+    assert.equal(r.status, 1, args.join(" "));
+    assert.equal(r.stdout, "");
+  }
+  assert.deepEqual(await readFile(store + "/mappings.json"), before);
+  assert.equal(await readFile(store + "/settings.json", "utf8"), "{}");
+  assert.deepEqual((await readdir(store)).sort(), ["mappings.json", "settings.json"]);
+  assert.equal(run(["restore", "--last"], original.stdout, env).stdout, "a@example.org");
+});
+test("failed file writes preserve the prior output and both mappings", async () => {
+  const dir = resolve(await mkdtemp(".artifacts/cli-write-"));
+  const env = { SCRUB_DATA_DIR: dir };
+  const store = dir + "/mappings.json";
+  const map = dir + "/map.json";
+  const out = dir + "/masked.txt";
+  const invalid = dir + "/directory";
+  await mkdir(invalid);
+  const args = ["--keep", "--mapping", map, "--out", out];
+  const snapshot = () => Promise.all([store, map, out].map((file) => readFile(file)));
+  assert.equal(run(args, "old@example.org", env).status, 0);
+  const before = await snapshot();
+  const files = (await readdir(dir)).sort();
+  for (const options of [
+    ["--mapping", map, "--out", invalid],
+    ["--keep", "--out", invalid],
+    ["--keep", "--mapping", map, "--out", invalid],
+    ["--keep", "--mapping", invalid, "--out", out],
+    ["--keep", "--mapping", dir + "/" + "x".repeat(240), "--out", out],
+  ]) {
+    const r = run(options, "new@example.org", env);
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, "");
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual((await readdir(dir)).sort(), files);
+  }
+  const next = run([...args, "--fail-on-detect"], "new@example.org", env);
+  assert.equal(next.status, 3);
+  for (const selection of [["--last"], ["--mapping", map]]) {
+    const restored = run(["restore", out, ...selection], "", env);
+    assert.equal(restored.stdout, "new@example.org");
+  }
+  assert.deepEqual((await readdir(dir)).sort(), files);
+});
+test("output aliases cannot replace the original or another output on Mac and Windows", async () => {
+  if (!["darwin", "win32"].includes(process.platform)) return;
+  const dir = resolve(await mkdtemp(".artifacts/cli-case-"));
+  const env = { SCRUB_DATA_DIR: dir };
+  const file = dir + "/original.txt";
+  await writeFile(file, "test@example.org");
+  assert.equal(run([file, "--out", dir + "/ORIGINAL.txt"], "", env).status, 1);
+  assert.equal(await readFile(file, "utf8"), "test@example.org");
+  const args = ["--mapping", dir + "/new.json", "--out", dir + "/NEW.json"];
+  assert.equal(run(args, "test@example.org", env).status, 1);
+  assert.deepEqual(await readdir(dir), ["original.txt"]);
+});
+test("invalid UTF-8 in a rule or mapping cannot silently change data", async () => {
+  const dir = resolve(await mkdtemp(".artifacts/cli-utf8-"));
+  const env = { SCRUB_DATA_DIR: dir };
+  const bad = (file, data) => writeFile(dir + "/" + file, Buffer.from(data, "latin1"));
+  const mapping = {version: 1, placeholders: {"[TERM_1]": {category: "TERM", value: "Café"}}};
+  const policy = JSON.stringify({ dictionary: [{term: "Café", category: "TERM"}] });
+  await bad("dict.csv", "term,category,aliases\nCafé,TERM,\n");
+  await bad("policy.json", policy);
+  await bad("map.json", JSON.stringify(mapping));
+  await bad("mappings.json", JSON.stringify({version: 1, current: "x", recent: [{id: "x", mapping}]}));
+  for (const args of [
+    ["--dictionary", dir + "/dict.csv"],
+    ["--policy", dir + "/policy.json"],
+    ["--continue", dir + "/map.json"],
+    ["restore", "--mapping", dir + "/map.json"],
+    ["restore", "--last"],
+    ["--keep"],
+    [],
+  ]) {
+    if (!args.length) await bad("settings.json", policy);
+    const r = run(args, "Café [TERM_1]", env);
+    assert.equal(r.status, 2, args.join(" "));
+    assert.equal(r.stdout, "");
+    assert(!r.stderr.includes("Caf"));
+  }
+  await writeFile(dir + "/settings.json", "\uFEFF" + policy);
+  assert.equal(run([], "Café", env).stdout, "[TERM_1]");
 });
 test("DOCX requires output and round-trips through a named mapping", async () => {
   const dir = await mkdtemp(".artifacts/docx-"),

@@ -78,6 +78,7 @@
   "newConversation": "Nieuw gesprek",
   "skipReview": "Gemaskeerde tekst automatisch kopiëren als er geen waarschuwingen zijn",
   "autostart": "Starten bij aanmelden",
+  "autostartError": "Automatisch starten bij het aanmelden kon niet worden gewijzigd. Controleer de systeeminstellingen.",
   "language": "Taal",
   "automaticLanguage": "Systeemtaal",
   "shortcutLabel": "Sneltoetsen - druk een toetscombinatie in",

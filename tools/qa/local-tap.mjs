@@ -3,10 +3,11 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 const archive = resolve(".artifacts/source.tar.gz");
+const { version } = JSON.parse(await readFile("package.json", "utf8"));
 execFileSync("git", [
   "archive",
   "--format=tar.gz",
-  "--prefix=scrub-desktop-1.2.0/",
+  `--prefix=scrub-desktop-${version}/`,
   "-o",
   archive,
   "HEAD",
@@ -27,7 +28,7 @@ for (const name of ["scrub", "scrub-desktop"]) {
       .replace(/^  (sha256|version) .+\n/gm, "")
       .replace(
         /  url .+/,
-        `  url "file://${archive}"\n  version "1.2.0"\n  sha256 "${sha}"`,
+        `  url "file://${archive}"\n  version "${version}"\n  sha256 "${sha}"`,
       ),
   );
 }

@@ -78,6 +78,7 @@
   "newConversation": "Nova conversa",
   "skipReview": "Copiar automaticamente o texto mascarado se não houver avisos",
   "autostart": "Iniciar ao entrar",
+  "autostartError": "Não foi possível alterar o arranque automático ao iniciar sessão. Verifique as definições do sistema.",
   "language": "Idioma",
   "automaticLanguage": "Idioma do sistema",
   "shortcutLabel": "Atalhos - prima uma combinação de teclas",

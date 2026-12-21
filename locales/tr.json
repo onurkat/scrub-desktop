@@ -78,6 +78,7 @@
   "newConversation": "Yeni konuşma",
   "skipReview": "Uyarı yoksa maskelenmiş metni otomatik kopyala",
   "autostart": "Oturum açıldığında başlat",
+  "autostartError": "“Oturum açıldığında başlat” ayarı değiştirilemedi. Sistem ayarlarını kontrol edin.",
   "language": "Dil",
   "automaticLanguage": "Sistem dili",
   "shortcutLabel": "Kaydetmek istediğiniz tuş birleşimine basın.",

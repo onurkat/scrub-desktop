@@ -78,6 +78,7 @@
   "newConversation": "Nouvelle conversation",
   "skipReview": "Copier automatiquement le texte masqué en l’absence d’avertissement",
   "autostart": "Lancer à la connexion",
+  "autostartError": "Impossible de modifier le lancement à la connexion. Vérifiez les réglages du système.",
   "language": "Langue",
   "automaticLanguage": "Langue du système",
   "shortcutLabel": "Raccourcis clavier - appuyez sur une combinaison",

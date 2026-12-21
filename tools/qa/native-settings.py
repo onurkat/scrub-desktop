@@ -25,7 +25,11 @@ def find_all(name,role=None):return [n for n in walk(accessible) if n.get_name()
 def find(name,role=None):return wait(lambda:next(iter(find_all(name,role)),None),'Missing accessible control: '+name)
 def click(name,role=None,index=0):
  node=find_all(name,role)[index] if index else find(name,role)
- assert node.get_action_iface().do_action(0),'Cannot activate '+name
+ if not node.get_action_iface().do_action(0):
+  assert name=='Storage' and node.get_role_name()=='unknown','Cannot activate '+name
+  assert node.get_component_iface().grab_focus(),'Cannot focus '+name
+  print('Storage has no named AT-SPI action. Focused the summary, pressing Return.',flush=True)
+  key('Return')
  time.sleep(.15)
 def clip(value):subprocess.run(['xclip','-selection','clipboard'],input=value.encode(),check=True)
 def read():return subprocess.check_output(['xclip','-selection','clipboard','-o']).decode()

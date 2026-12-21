@@ -78,6 +78,7 @@
   "newConversation": "Nueva conversación",
   "skipReview": "Copiar automáticamente el texto ocultado si no hay avisos",
   "autostart": "Iniciar al acceder",
+  "autostartError": "No se pudo cambiar el inicio automático al iniciar sesión. Revisa los ajustes del sistema.",
   "language": "Idioma",
   "automaticLanguage": "Idioma del sistema",
   "shortcutLabel": "Atajos de teclado - pulsa una combinación",

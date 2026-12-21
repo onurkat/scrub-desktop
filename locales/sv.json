@@ -78,6 +78,7 @@
   "newConversation": "Nytt samtal",
   "skipReview": "Kopiera maskerad text automatiskt om det inte finns några varningar",
   "autostart": "Starta vid inloggning",
+  "autostartError": "Det gick inte att ändra inställningen för start vid inloggning. Kontrollera systeminställningarna.",
   "language": "Språk",
   "automaticLanguage": "Systemspråk",
   "shortcutLabel": "Kortkommandon - tryck en tangentkombination",

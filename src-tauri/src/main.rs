@@ -32,6 +32,13 @@ fn wayland() -> bool {
 fn defaults() -> Value {
     json!({"language":"auto","skipReview":false,"keepMappings":false,"autostart":false,"welcomed":false,"scrubShortcut":"Ctrl+Alt+S","restoreShortcut":"Ctrl+Alt+R","dictionary":[],"detectors":{}})
 }
+fn startup_settings(mut settings: Value, registered: Option<bool>) -> Value {
+    // Login items can be changed outside Scrub between sessions.
+    if let (Some(values), Some(enabled)) = (settings.as_object_mut(), registered) {
+        values.insert("autostart".into(), json!(enabled));
+    }
+    settings
+}
 fn request(app: &tauri::AppHandle, action: &str) -> Result<(), String> {
     let window = app.get_webview_window("main").ok_or("windowError")?;
     if action == "scrub" || action == "restore" {
@@ -183,44 +190,83 @@ fn save_settings(
         }
         next[key] = v.clone();
     }
-    let changed = next["scrubShortcut"] != s.settings["scrubShortcut"]
-        || next["restoreShortcut"] != s.settings["restoreShortcut"];
-    if changed {
-        if next["scrubShortcut"] == next["restoreShortcut"] {
-            return Err("shortcutConflict".into());
-        }
-        app.global_shortcut()
-            .unregister_all()
-            .map_err(|_| "shortcutConflict")?;
-        if shortcuts(&app, &next).is_err() {
+    let dir = storage::directory(&app)?;
+    let _lock = storage::Lock::acquire(&dir)?;
+    let previous_start = if next["autostart"] != s.settings["autostart"] {
+        let enabled = next["autostart"].as_bool().ok_or("settingsError")?;
+        let current = app
+            .autolaunch()
+            .is_enabled()
+            .map_err(|_| "autostartError")?;
+        (enabled != current).then_some(current)
+    } else {
+        None
+    };
+    apply_settings(
+        &mut s,
+        &dir,
+        next,
+        previous_start,
+        |settings| {
             app.global_shortcut()
                 .unregister_all()
                 .map_err(|_| "shortcutConflict")?;
-            s.shortcut_error = shortcuts(&app, &s.settings).is_err();
-            return Err("shortcutConflict".into());
+            shortcuts(&app, settings)
+        },
+        |enabled| {
+            if enabled {
+                app.autolaunch().enable()
+            } else {
+                app.autolaunch().disable()
+            }
+            .map_err(|_| "autostartError".into())
+        },
+    )
+}
+
+fn apply_settings(
+    s: &mut AppState,
+    dir: &std::path::Path,
+    next: Value,
+    previous_start: Option<bool>,
+    mut register: impl FnMut(&Value) -> Result<(), String>,
+    mut autostart: impl FnMut(bool) -> Result<(), String>,
+) -> Result<Value, String> {
+    let changed = next["scrubShortcut"] != s.settings["scrubShortcut"]
+        || next["restoreShortcut"] != s.settings["restoreShortcut"];
+    if changed && next["scrubShortcut"] == next["restoreShortcut"] {
+        return Err("shortcutConflict".into());
+    }
+    let mut start_changed = false;
+    let result = (|| {
+        if changed {
+            register(&next)?;
+        }
+        if previous_start.is_some() {
+            autostart(next["autostart"] == true)?;
+            start_changed = true;
+        }
+        storage::commit_settings(dir, &s.settings, &next, &s.mappings)
+    })();
+    match result {
+        Ok(Some(merged)) => s.mappings = merged,
+        Ok(None) => {}
+        Err(error) => {
+            if changed {
+                s.shortcut_error = register(&s.settings).is_err();
+            }
+            if let Some(previous) = previous_start.filter(|_| start_changed) {
+                autostart(previous)?;
+            }
+            if changed && s.shortcut_error {
+                return Err("shortcutConflict".into());
+            }
+            return Err(error);
         }
     }
-    if next["autostart"] != s.settings["autostart"] {
-        if next["autostart"] == true {
-            app.autolaunch().enable()
-        } else {
-            app.autolaunch().disable()
-        }
-        .map_err(|_| "autostartError")?;
+    if changed {
+        s.shortcut_error = false;
     }
-    let dir = storage::directory(&app)?;
-    let _lock = storage::Lock::acquire(&dir)?;
-    if next["keepMappings"] == true && s.settings["keepMappings"] != true {
-        let merged = storage::merge_mappings(&storage::mappings(&dir)?, &s.mappings)?;
-        storage::atomic(&dir.join("mappings.json"), &merged)?;
-        s.mappings = merged;
-    } else if next["keepMappings"] == false
-        && s.settings["keepMappings"] == true
-        && dir.join("mappings.json").exists()
-    {
-        fs::remove_file(dir.join("mappings.json")).map_err(|_| "storageError")?;
-    }
-    storage::atomic(&dir.join("settings.json"), &next)?;
     s.settings = next.clone();
     Ok(next)
 }
@@ -307,23 +353,20 @@ async fn save_file(
         return Ok(false);
     };
     let path = chosen.into_path().map_err(|_| "fileError")?;
-    // Reserve the labels after the user selects a destination, but before
-    // truncating a file or exporting labels that conflict with a CLI update.
+    let dir = storage::directory(&app)?;
     if let Some(next) = mappings {
-        set_mappings(app.clone(), app.state::<Shared>(), next)?;
+        validate_store(&next)?;
+        let state = app.state::<Shared>();
+        let mut s = state.lock().map_err(|_| "stateError")?;
+        if s.copying {
+            return Err("storeBusy".into());
+        }
+        let persistent = (s.settings["keepMappings"] == true).then_some(dir.as_path());
+        let pending = storage::PendingCopy::reserve(persistent, &s.mappings, &next)?;
+        s.mappings = pending.finish(storage::export(&dir, &path, &bytes))?;
+    } else {
+        storage::export(&dir, &path, &bytes)?;
     }
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    use std::io::Write;
-    options
-        .open(path)
-        .and_then(|mut f| f.write_all(&bytes))
-        .map_err(|_| "fileError")?;
     Ok(true)
 }
 #[tauri::command]
@@ -507,6 +550,7 @@ fn main() {
             let dir = storage::directory(app.handle()).map_err(std::io::Error::other)?;
             let settings = storage::read(&dir.join("settings.json"), defaults())
                 .map_err(std::io::Error::other)?;
+            let settings = startup_settings(settings, app.autolaunch().is_enabled().ok());
             let mappings = storage::mappings(&dir).map_err(std::io::Error::other)?;
             let shortcut_error = shortcuts(app.handle(), &settings).is_err();
             let args: Vec<String> = std::env::args().collect();
@@ -607,5 +651,68 @@ fn main() {
     if result.is_err() {
         eprintln!("Scrub: unable to initialize desktop integration");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_follows_login_registration_when_readable() {
+        for saved in [false, true] {
+            let mut settings = defaults();
+            settings["autostart"] = json!(saved);
+            settings["language"] = json!("tr");
+            assert_eq!(startup_settings(settings.clone(), None), settings);
+            let actual = startup_settings(settings.clone(), Some(!saved));
+            settings["autostart"] = json!(!saved);
+            assert_eq!(actual, settings);
+        }
+    }
+
+    #[test]
+    fn failed_preferences_restore_shortcuts_and_startup() {
+        let dir = std::env::temp_dir().join(format!("scrub-prefs-{}", std::process::id()));
+        fs::create_dir_all(dir.join("settings.json")).unwrap();
+        let mut s = AppState {
+            ready: false,
+            pending: Vec::new(),
+            settings: defaults(),
+            mappings: storage::empty_store(),
+            copying: false,
+            shortcut_error: false,
+        };
+        let mut next = defaults();
+        next["scrubShortcut"] = json!("Ctrl+Alt+M");
+        next["autostart"] = json!(true);
+        let mut keys = Vec::new();
+        let mut starts = Vec::new();
+        let result = apply_settings(
+            &mut s,
+            &dir,
+            next.clone(),
+            Some(false),
+            |value| {
+                keys.push(value["scrubShortcut"].clone());
+                Ok(())
+            },
+            |enabled| {
+                starts.push(enabled);
+                Ok(())
+            },
+        );
+        assert_eq!(result.unwrap_err(), "storageError");
+        assert_eq!(
+            keys,
+            [
+                next["scrubShortcut"].clone(),
+                defaults()["scrubShortcut"].clone()
+            ]
+        );
+        assert_eq!(starts, [true, false]);
+        assert_eq!(s.settings, defaults());
+        assert!(!s.shortcut_error);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

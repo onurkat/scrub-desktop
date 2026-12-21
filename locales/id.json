@@ -78,6 +78,7 @@
   "newConversation": "Percakapan baru",
   "skipReview": "Salin teks tersamarkan secara otomatis jika tidak ada peringatan",
   "autostart": "Mulai saat masuk",
+  "autostartError": "Tidak dapat mengubah pengaturan mulai otomatis saat masuk. Periksa pengaturan sistem.",
   "language": "Bahasa",
   "automaticLanguage": "Bahasa sistem",
   "shortcutLabel": "Pintasan - tekan kombinasi tombol",

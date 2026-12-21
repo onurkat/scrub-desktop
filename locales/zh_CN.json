@@ -78,6 +78,7 @@
   "newConversation": "新建对话",
   "skipReview": "没有警告时自动复制已脱敏的文本",
   "autostart": "登录时启动",
+  "autostartError": "无法更改登录时自动启动的设置。请检查系统设置。",
   "language": "语言",
   "automaticLanguage": "系统语言",
   "shortcutLabel": "快捷键 - 按下组合键进行记录",

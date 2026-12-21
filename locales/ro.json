@@ -78,6 +78,7 @@
   "newConversation": "Conversație nouă",
   "skipReview": "Copiază automat textul mascat dacă nu există avertismente",
   "autostart": "Pornește la autentificare",
+  "autostartError": "Nu s-a putut modifica pornirea automată la autentificare. Verifică setările sistemului.",
   "language": "Limbă",
   "automaticLanguage": "Limba sistemului",
   "shortcutLabel": "Comenzi rapide - apasă o combinație de taste",
